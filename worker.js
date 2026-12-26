@@ -5,6 +5,7 @@ import * as inventory from './functions/api/inventory.js';
 import * as notifications from './functions/api/notifications.js';
 import * as ai from './functions/api/ai.js';
 import * as monitor from './functions/api/monitor.js';
+import * as scanSerial from './functions/api/scan-serial.js';
 import * as photos from './functions/api/photos/[key].js';
 
 const ROUTES = {
@@ -14,7 +15,8 @@ const ROUTES = {
   '/api/inventory': inventory,
   '/api/notifications': notifications,
   '/api/ai': ai,
-  '/api/monitor': monitor
+  '/api/monitor': monitor,
+  '/api/scan-serial': scanSerial
 };
 
 function getHandler(mod, method) {
@@ -51,7 +53,9 @@ export default {
       return handler({ request, env, ctx, params: {} });
     }
 
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
     return new Response('Not Found', { status: 404 });
   }
 };

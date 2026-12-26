@@ -878,6 +878,48 @@ function stopCamera() {
   document.getElementById('cameraBox').classList.add('hidden');
 }
 
+async function scanSerialPhotoWithAI(dataUrl, { forceOverwrite = false } = {}) {
+  const statusEl = document.getElementById('serialScanStatus');
+  const serialInput = document.getElementById('inSerial');
+  const modelInput = document.getElementById('inModel');
+  const rescanBtn = document.getElementById('btnRescanSerial');
+  if (rescanBtn) rescanBtn.classList.remove('hidden');
+  if (statusEl) {
+    statusEl.textContent = 'Reading serial number from photo with Gemini AI...';
+    statusEl.className = 'text-[10px] mt-1 font-semibold text-indigo-600';
+  }
+  try {
+    const res = await apiFetch('/api/scan-serial', {
+      method: 'POST',
+      body: JSON.stringify({ image: dataUrl })
+    });
+    if (res.serialNumber) {
+      if (forceOverwrite || !serialInput.dataset.manualOverride || !serialInput.value.trim()) {
+        serialInput.value = res.serialNumber;
+        serialInput.dataset.manualOverride = '';
+      }
+      if (res.model && !modelInput.value.trim()) {
+        modelInput.value = res.model;
+      }
+      if (statusEl) {
+        statusEl.textContent = `Auto-filled (${res.confidence || 'medium'} confidence) — edit anytime to override.`;
+        statusEl.className = 'text-[10px] mt-1 font-semibold text-emerald-600';
+      }
+      showToast(`Serial number detected: ${res.serialNumber}`, 'success');
+    } else {
+      if (statusEl) {
+        statusEl.textContent = 'Could not read serial clearly — please enter manually or retake photo.';
+        statusEl.className = 'text-[10px] mt-1 font-semibold text-amber-600';
+      }
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = `Auto-scan unavailable (${err.message}) — enter manually.`;
+      statusEl.className = 'text-[10px] mt-1 font-semibold text-rose-600';
+    }
+  }
+}
+
 function setCapturedPhoto(target, dataUrl) {
   if (target === 'product') {
     capturedProductPhoto = dataUrl;
@@ -887,6 +929,7 @@ function setCapturedPhoto(target, dataUrl) {
     capturedSerialPhoto = dataUrl;
     const el = document.getElementById('previewSerialPhoto');
     el.src = dataUrl; el.classList.remove('hidden');
+    scanSerialPhotoWithAI(dataUrl);
   }
 }
 
@@ -963,9 +1006,26 @@ document.getElementById('btnSnapPhoto').addEventListener('click', () => {
 document.getElementById('btnCloseCamera').addEventListener('click', stopCamera);
 
 // Modal open/close triggers
+document.getElementById('inSerial')?.addEventListener('input', e => {
+  e.target.dataset.manualOverride = '1';
+  const statusEl = document.getElementById('serialScanStatus');
+  if (statusEl && !statusEl.classList.contains('hidden')) {
+    statusEl.textContent = 'Manual override active.';
+    statusEl.className = 'text-[10px] mt-1 font-semibold text-slate-500';
+  }
+});
+
+document.getElementById('btnRescanSerial')?.addEventListener('click', () => {
+  if (capturedSerialPhoto) scanSerialPhotoWithAI(capturedSerialPhoto, { forceOverwrite: true });
+});
+
 const openIntake = () => {
   capturedProductPhoto = ''; capturedSerialPhoto = '';
   document.getElementById('intakeForm').reset();
+  const sInp = document.getElementById('inSerial');
+  if (sInp) sInp.dataset.manualOverride = '';
+  document.getElementById('serialScanStatus')?.classList.add('hidden');
+  document.getElementById('btnRescanSerial')?.classList.add('hidden');
   document.getElementById('previewProductPhoto').classList.add('hidden');
   document.getElementById('previewSerialPhoto').classList.add('hidden');
   document.getElementById('intakeModal').classList.remove('hidden');
