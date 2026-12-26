@@ -275,6 +275,8 @@ export function initNotifications(getState, openTicketById, refreshIcons, showTo
         }
         initialLoad = false;
         notificationsList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const st = getState();
+        if (st) st.notifications = notificationsList;
         renderNotificationsList();
       }
     );

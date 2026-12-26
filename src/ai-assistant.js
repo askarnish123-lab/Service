@@ -255,6 +255,17 @@ function answerLocally(promptText, state) {
     `\n\nOr type any **Ticket ID** (e.g. \`JI-2026-101\`) to inspect it or draft a customer WhatsApp message. For open-ended hardware troubleshooting or Tamil/English drafting, click the gear icon above to add a free **Gemini API key**.`;
 }
 
+function getActivePoolAndKey(state) {
+  const role = state.currentProfile?.role || '';
+  const isExec = role === 'CEO' || role === 'Admin';
+  const pool = isExec ? 'admin' : 'staff';
+  const cloudKey = isExec ? (state.aiConfig?.adminKey || '') : (state.aiConfig?.staffKey || '');
+  const localKey = getSavedGeminiKey();
+  const apiKey = (cloudKey || localKey || '').trim();
+  const source = cloudKey ? 'cloud' : (localKey ? 'local' : 'builtin');
+  return { pool, apiKey, source, isExec };
+}
+
 async function askGeminiAPI(promptText, state, apiKey) {
   const user = state.currentProfile;
   const snapshot = buildRoleContextSnapshot(state);
@@ -264,13 +275,14 @@ async function askGeminiAPI(promptText, state, apiKey) {
     `Tailor your answer to their role (CEO/Admin get executive insights; Engineers/Staff get operational help and must NOT be shown company-wide financial totals). ` +
     `Be concise, practical, and use INR (₹). Here is the live portal data JSON:\n${JSON.stringify(snapshot)}`;
 
+  const fullInput = `${systemPrompt}\n\nUser question: ${promptText}`;
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\nUser question: ${promptText}` }] }],
+        contents: [{ role: 'user', parts: [{ text: fullInput }] }],
         generationConfig: { temperature: 0.4, maxOutputTokens: 700 }
       })
     }
@@ -284,10 +296,18 @@ async function askGeminiAPI(promptText, state, apiKey) {
   const data = await res.json();
   const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!reply) throw new Error('Empty response from Gemini API.');
-  return reply;
+
+  const meta = data?.usageMetadata || {};
+  const estPrompt = Math.ceil(fullInput.length / 4);
+  const estOut = Math.ceil(reply.length / 4);
+  const promptTokens = Number(meta.promptTokenCount) || estPrompt;
+  const outputTokens = Number(meta.candidatesTokenCount) || estOut;
+  const totalTokens = Number(meta.totalTokenCount) || (promptTokens + outputTokens);
+
+  return { reply, promptTokens, outputTokens, totalTokens };
 }
 
-export function initAIAssistant(getState, refreshIcons, showToast) {
+export function initAIAssistant(getState, refreshIcons, showToast, { onLogAIUsage, onOpenMonitor } = {}) {
   const fab = document.getElementById('btnOpenAI');
   const drawer = document.getElementById('aiDrawer');
   const closeBtn = document.getElementById('btnCloseAI');
@@ -305,11 +325,17 @@ export function initAIAssistant(getState, refreshIcons, showToast) {
   let initializedForUid = null;
 
   function updateModeBadge() {
-    const hasKey = Boolean(getSavedGeminiKey());
-    modeBadge.textContent = hasKey ? 'Gemini AI Connected' : 'Built-in Live Data AI';
-    modeBadge.className = hasKey
-      ? 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
-      : 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-200 border border-blue-400/30';
+    const state = getState();
+    const { pool, apiKey, isExec } = getActivePoolAndKey(state);
+    const monitorBtn = document.getElementById('btnOpenMonitorFromAI');
+    if (monitorBtn) monitorBtn.classList.toggle('hidden', !isExec);
+    if (apiKey) {
+      modeBadge.textContent = pool === 'admin' ? 'Admin AI · Gemini' : 'Staff AI · Gemini';
+      modeBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30';
+    } else {
+      modeBadge.textContent = 'Built-in Live Data AI';
+      modeBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-200 border border-blue-400/30';
+    }
   }
 
   function appendMessage(sender, text) {
@@ -363,14 +389,27 @@ export function initAIAssistant(getState, refreshIcons, showToast) {
     messagesEl.scrollTop = messagesEl.scrollHeight;
 
     const state = getState();
-    const apiKey = getSavedGeminiKey();
+    const { pool, apiKey } = getActivePoolAndKey(state);
 
     try {
       let reply;
       if (apiKey) {
         try {
-          reply = await askGeminiAPI(trimmed, state, apiKey);
+          const result = await askGeminiAPI(trimmed, state, apiKey);
+          reply = result.reply;
+          if (onLogAIUsage) {
+            onLogAIUsage({
+              pool,
+              promptTokens: result.promptTokens,
+              outputTokens: result.outputTokens,
+              totalTokens: result.totalTokens,
+              status: 'ok'
+            });
+          }
         } catch (err) {
+          if (onLogAIUsage) {
+            onLogAIUsage({ pool, promptTokens: 0, outputTokens: 0, totalTokens: 0, status: 'error' });
+          }
           reply = `*(Gemini API error: ${err.message} — using live local assistant)*\n\n` + answerLocally(trimmed, state);
         }
       } else {
@@ -403,8 +442,16 @@ export function initAIAssistant(getState, refreshIcons, showToast) {
     saveGeminiKey(keyInput.value);
     updateModeBadge();
     settingsBox.classList.add('hidden');
-    showToast(keyInput.value.trim() ? 'Gemini API key saved!' : 'Switched to Built-in Live Data AI.', 'success');
+    showToast(keyInput.value.trim() ? 'Local Gemini API key saved!' : 'Cleared local override key.', 'success');
   });
+
+  const monitorJumpBtn = document.getElementById('btnOpenMonitorFromAI');
+  if (monitorJumpBtn) {
+    monitorJumpBtn.addEventListener('click', () => {
+      drawer.classList.add('hidden');
+      if (onOpenMonitor) onOpenMonitor();
+    });
+  }
 
   chipsContainer.addEventListener('click', e => {
     const btn = e.target.closest('[data-ai-prompt]');

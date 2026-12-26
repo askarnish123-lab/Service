@@ -50,6 +50,16 @@ service cloud.firestore {
       allow update, delete: if isCEOOrAdmin();
     }
 
+    match /ai_usage/{usageId} {
+      allow read, create: if isAuthorizedStaff();
+      allow update, delete: if isCEOOrAdmin();
+    }
+
+    match /meta/ai_config {
+      allow read: if isAuthorizedStaff();
+      allow write: if isCEOOrAdmin();
+    }
+
     match /meta/{docId} {
       allow read, write: if isAuthorizedStaff();
     }

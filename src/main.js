@@ -16,6 +16,7 @@ import {
   onSnapshot,
   query,
   orderBy,
+  limit,
   runTransaction,
   serverTimestamp
 } from 'firebase/firestore';
@@ -29,6 +30,7 @@ import {
 } from './firebase.js';
 import { initAIAssistant } from './ai-assistant.js';
 import { initNotifications, sendMobileNotification } from './notifications.js';
+import { initCloudAIMonitor, getISTDateKey } from './cloud-ai-monitor.js';
 
 const STAGES = [
   { id: 'pending_estimation', label: 'Pending Estimation', short: 'Intake', color: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -49,7 +51,11 @@ const state = {
   tickets: [],
   inventory: [],
   usageLogs: [],
-  staff: []
+  staff: [],
+  notifications: [],
+  aiConfig: {},
+  aiLogs: [],
+  sessionOps: { reads: 0, writes: 0 }
 };
 
 let currentView = 'dashboard';
@@ -137,8 +143,40 @@ function showScreen(screenId) {
   refreshIcons();
 }
 
-const aiAssistant = initAIAssistant(() => state, refreshIcons, showToast);
+async function logAIUsage({ pool, promptTokens, outputTokens, totalTokens, status }) {
+  try {
+    state.sessionOps.writes += 1;
+    await addDoc(collection(db, 'ai_usage'), {
+      pool: pool || 'staff',
+      uid: state.currentProfile?.id || '',
+      userName: state.currentProfile?.name || 'Staff',
+      userRole: state.currentProfile?.role || 'Staff',
+      model: 'gemini-2.5-flash',
+      promptTokens: Number(promptTokens) || 0,
+      outputTokens: Number(outputTokens) || 0,
+      totalTokens: Number(totalTokens) || 0,
+      status: status || 'ok',
+      istDate: getISTDateKey(),
+      createdAtMs: Date.now(),
+      createdAt: serverTimestamp()
+    });
+  } catch (err) {
+    console.warn('AI usage log skipped:', err);
+  }
+}
+
+const aiAssistant = initAIAssistant(() => state, refreshIcons, showToast, {
+  onLogAIUsage: logAIUsage,
+  onOpenMonitor: () => switchView('monitor')
+});
 const notifController = initNotifications(() => state, id => openTicketDetail(id), refreshIcons, showToast);
+const cloudAIMonitor = initCloudAIMonitor({
+  db,
+  getState: () => state,
+  refreshIcons,
+  showToast,
+  isExec: () => isExecRole(state.currentProfile)
+});
 
 // --- FIRESTORE REAL-TIME SUBSCRIPTIONS ---
 function clearSubscriptions() {
@@ -147,6 +185,7 @@ function clearSubscriptions() {
   });
   unsubscribers = [];
   notifController.stopNotificationListener();
+  cloudAIMonitor.stopAutoTick();
 }
 
 function startRealtimeSync() {
@@ -189,7 +228,25 @@ function startRealtimeSync() {
     }, err => showToast('Staff sync error: ' + err.message, 'error'))
   );
 
+  unsubscribers.push(
+    onSnapshot(doc(db, 'meta', 'ai_config'), snap => {
+      state.aiConfig = snap.exists() ? snap.data() : {};
+      state.sessionOps.reads += 1;
+      aiAssistant.syncAssistantUI();
+      if (currentView === 'monitor') cloudAIMonitor.render();
+    }, () => {})
+  );
+
+  unsubscribers.push(
+    onSnapshot(query(collection(db, 'ai_usage'), orderBy('createdAtMs', 'desc'), limit(300)), snap => {
+      state.aiLogs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      state.sessionOps.reads += snap.size;
+      if (currentView === 'monitor') cloudAIMonitor.render();
+    }, () => {})
+  );
+
   notifController.startNotificationListener();
+  cloudAIMonitor.startAutoTick();
 }
 
 // --- NAVIGATION & HEADER ---
@@ -208,7 +265,12 @@ function renderHeaderAndRole() {
     banner.innerHTML = `<span class="inline-flex items-center gap-1.5 font-semibold text-blue-800"><i data-lucide="wrench" class="w-3.5 h-3.5"></i> ${escapeHtml(user.name)} (${escapeHtml(user.role)})</span><span class="text-blue-700/80">— ${myCount} active assigned job${myCount === 1 ? '' : 's'}.</span>`;
   }
 
-  document.getElementById('btnOpenAddStaff').classList.toggle('hidden', !isExecRole(user));
+  const exec = isExecRole(user);
+  document.getElementById('btnOpenAddStaff').classList.toggle('hidden', !exec);
+  const deskMon = document.getElementById('btnDesktopMonitor');
+  if (deskMon) deskMon.classList.toggle('hidden', !exec);
+  const mobMon = document.getElementById('btnMobileMonitor');
+  if (mobMon) mobMon.classList.toggle('hidden', !exec);
 
   const filterEng = document.getElementById('filterEngineer');
   const prevVal = filterEng.value;
@@ -221,7 +283,7 @@ function renderHeaderAndRole() {
 
 function switchView(viewName) {
   currentView = viewName;
-  ['dashboard', 'tickets', 'inventory', 'staff'].forEach(v => {
+  ['dashboard', 'tickets', 'inventory', 'staff', 'monitor'].forEach(v => {
     document.getElementById(`view-${v}`).classList.toggle('hidden', v !== viewName);
   });
   document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -1210,6 +1272,7 @@ function renderAll() {
   if (currentView === 'tickets') renderTicketsView();
   if (currentView === 'inventory') renderInventoryView();
   if (currentView === 'staff') renderStaffView();
+  if (currentView === 'monitor') cloudAIMonitor.render();
   refreshIcons();
 }
 
