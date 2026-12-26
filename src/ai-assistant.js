@@ -258,12 +258,21 @@ function answerLocally(promptText, state) {
 function getActivePoolAndKey(state) {
   const role = state.currentProfile?.role || '';
   const isExec = role === 'CEO' || role === 'Admin';
-  const pool = isExec ? 'admin' : 'staff';
-  const cloudKey = isExec ? (state.aiConfig?.adminKey || '') : (state.aiConfig?.staffKey || '');
+  const primaryKey = (state.aiConfig?.primaryKey || state.aiConfig?.adminKey || '').trim();
+  const staffKey = (state.aiConfig?.staffKey || '').trim();
+  const hasDualKeys = Boolean(primaryKey && staffKey && primaryKey !== staffKey);
+
+  let pool = 'shared';
+  let cloudKey = primaryKey || staffKey;
+  if (hasDualKeys) {
+    pool = isExec ? 'admin' : 'staff';
+    cloudKey = isExec ? primaryKey : staffKey;
+  }
+
   const localKey = getSavedGeminiKey();
   const apiKey = (cloudKey || localKey || '').trim();
   const source = cloudKey ? 'cloud' : (localKey ? 'local' : 'builtin');
-  return { pool, apiKey, source, isExec };
+  return { pool, apiKey, source, isExec, hasDualKeys };
 }
 
 async function askGeminiAPI(promptText, state, apiKey) {
@@ -330,7 +339,9 @@ export function initAIAssistant(getState, refreshIcons, showToast, { onLogAIUsag
     const monitorBtn = document.getElementById('btnOpenMonitorFromAI');
     if (monitorBtn) monitorBtn.classList.toggle('hidden', !isExec);
     if (apiKey) {
-      modeBadge.textContent = pool === 'admin' ? 'Admin AI · Gemini' : 'Staff AI · Gemini';
+      modeBadge.textContent = pool === 'shared'
+        ? 'Gemini AI Connected'
+        : (pool === 'admin' ? 'Admin AI · Gemini' : 'Staff AI · Gemini');
       modeBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30';
     } else {
       modeBadge.textContent = 'Built-in Live Data AI';

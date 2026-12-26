@@ -88,7 +88,7 @@ function computePoolMetrics(aiLogs, pool) {
   let todayTokens = 0;
 
   for (const log of aiLogs) {
-    if (log.pool !== pool) continue;
+    if (pool !== 'all' && log.pool !== pool) continue;
     const ts = Number(log.createdAtMs) || 0;
     const tokens = Number(log.totalTokens) || 0;
     const logDate = log.istDate || getISTDateKey(ts);
@@ -239,10 +239,15 @@ export function initCloudAIMonitor({ db, getState, refreshIcons, showToast, isEx
 
     const aiConfig = state.aiConfig || {};
     const aiLogs = state.aiLogs || [];
+    const primaryKey = (aiConfig.primaryKey || aiConfig.adminKey || '').trim();
+    const staffKey = (aiConfig.staffKey || '').trim();
+    const hasDualKeys = Boolean(primaryKey && staffKey && primaryKey !== staffKey);
+    const sharedMetrics = computePoolMetrics(aiLogs, 'all');
     const adminMetrics = computePoolMetrics(aiLogs, 'admin');
     const staffMetrics = computePoolMetrics(aiLogs, 'staff');
-    const combinedRpd = adminMetrics.rpd + staffMetrics.rpd;
-    const combinedPct = (combinedRpd / (GEMINI_LIMITS.RPD * 2)) * 100;
+    const combinedRpd = hasDualKeys ? (adminMetrics.rpd + staffMetrics.rpd) : sharedMetrics.rpd;
+    const totalRpdLimit = hasDualKeys ? GEMINI_LIMITS.RPD * 2 : GEMINI_LIMITS.RPD;
+    const combinedPct = (combinedRpd / totalRpdLimit) * 100;
     const combinedColor = quotaColor(combinedPct);
 
     const storage = computeStorageStats(state);
@@ -261,8 +266,8 @@ export function initCloudAIMonitor({ db, getState, refreshIcons, showToast, isEx
         <td class="px-3 py-2 text-xs font-semibold text-slate-800">${escapeHtml(l.userName || '-')} <span class="text-[10px] font-normal text-slate-500">(${escapeHtml(l.userRole || '')})</span></td>
         <td class="px-3 py-2">
           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${
-            l.pool === 'admin' ? 'bg-indigo-50 text-indigo-700' : 'bg-sky-50 text-sky-700'
-          }">${l.pool === 'admin' ? 'Admin/CEO Key' : 'Staff Key'}</span>
+            l.pool === 'admin' ? 'bg-indigo-50 text-indigo-700' : (l.pool === 'staff' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700')
+          }">${l.pool === 'admin' ? 'Admin Key' : (l.pool === 'staff' ? 'Staff Key' : 'Shared Key')}</span>
         </td>
         <td class="px-3 py-2 text-xs font-mono text-slate-700">${(Number(l.totalTokens) || 0).toLocaleString('en-IN')}</td>
         <td class="px-3 py-2">
@@ -297,11 +302,11 @@ export function initCloudAIMonitor({ db, getState, refreshIcons, showToast, isEx
           <h2 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
             <i data-lucide="activity" class="w-5 h-5 text-indigo-600"></i> Cloud Storage &amp; AI Usage Monitor
           </h2>
-          <p class="text-xs text-slate-500">Live Dual-Key Gemini AI quotas (IST) + Firebase Spark cloud storage &amp; Cloudflare hosting limits</p>
+          <p class="text-xs text-slate-500">Live Gemini AI quota monitor (IST) + Firebase Spark cloud storage &amp; Cloudflare hosting limits</p>
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs font-bold px-3 py-1.5 rounded-xl border ${combinedColor.badge}">
-            Combined AI Today: ${combinedRpd} / 1,000 RPD Free
+            AI Usage Today: ${combinedRpd} / ${totalRpdLimit.toLocaleString('en-IN')} RPD Free
           </span>
           <button type="button" id="btnRefreshMonitor" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">
             <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
@@ -309,71 +314,86 @@ export function initCloudAIMonitor({ db, getState, refreshIcons, showToast, isEx
         </div>
       </div>
 
-      <!-- Dual Gemini AI Usage Cards -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        ${renderAICard({
-          title: 'CEO & Admin AI Monitor',
-          subtitle: 'Executive & Management Gemini API Key Pool',
-          poolLabel: 'GEMINI_API_KEY_ADMIN',
-          accountEmail: aiConfig.adminEmail || 'eggstradelight@gmail.com (not linked yet)',
-          hasKey: Boolean(aiConfig.adminKey),
-          metrics: adminMetrics,
-          featuresText: 'CEO & Admin AI Assistant, turnover & revenue insights, staff workload, low-stock priorities'
-        })}
-        ${renderAICard({
-          title: 'Staff & Operations AI Monitor',
-          subtitle: 'Service Engineer & Front Desk Gemini API Key Pool',
-          poolLabel: 'GEMINI_API_KEY_STAFF',
-          accountEmail: aiConfig.staffEmail || 'jyothiinfotech1@gmail.com (not linked yet)',
-          hasKey: Boolean(aiConfig.staffKey),
-          metrics: staffMetrics,
-          featuresText: 'Engineer & Front Desk AI Assistant, ticket lookup, hardware diagnostics, WhatsApp drafts'
-        })}
-      </div>
+      <!-- Gemini AI Usage Monitor Card(s) -->
+      ${hasDualKeys ? `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          ${renderAICard({
+            title: 'CEO & Admin AI Monitor',
+            subtitle: 'Executive & Management Gemini API Key Pool',
+            poolLabel: 'GEMINI_API_KEY_ADMIN',
+            accountEmail: aiConfig.primaryEmail || aiConfig.adminEmail || 'Primary Gemini Account',
+            hasKey: Boolean(primaryKey),
+            metrics: adminMetrics,
+            featuresText: 'CEO & Admin AI Assistant, turnover & revenue insights, staff workload, low-stock priorities'
+          })}
+          ${renderAICard({
+            title: 'Staff & Operations AI Monitor',
+            subtitle: 'Service Engineer & Front Desk Gemini API Key Pool',
+            poolLabel: 'GEMINI_API_KEY_STAFF',
+            accountEmail: aiConfig.staffEmail || 'Staff Gemini Account',
+            hasKey: Boolean(staffKey),
+            metrics: staffMetrics,
+            featuresText: 'Engineer & Front Desk AI Assistant, ticket lookup, hardware diagnostics, WhatsApp drafts'
+          })}
+        </div>
+      ` : `
+        <div>
+          ${renderAICard({
+            title: 'Gemini AI Usage Monitor (Shared — CEO, Admin & Staff)',
+            subtitle: 'Single Gemini API key powering all roles (role permissions enforced automatically)',
+            poolLabel: 'GEMINI_API_KEY',
+            accountEmail: aiConfig.primaryEmail || aiConfig.adminEmail || 'Paste your Gemini API key below',
+            hasKey: Boolean(primaryKey),
+            metrics: sharedMetrics,
+            featuresText: 'CEO & Admin executive insights + Engineer & Front Desk diagnostics & WhatsApp drafts'
+          })}
+        </div>
+      `}
 
-      <!-- Dual Key Configuration Card (CEO / Admin) -->
+      <!-- Single Gemini API Key Setup Card (CEO / Admin) -->
       <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
         <div class="flex items-center justify-between flex-wrap gap-2">
           <div>
-            <h3 class="text-sm font-bold text-slate-900">Dual Gemini API Key Setup (Syncs to All Staff Phones)</h3>
-            <p class="text-xs text-slate-500">Paste two free Gemini API keys from Google AI Studio to unlock 1,000 free requests/day (500 Admin + 500 Staff). Leave blank to use Built-in Live Data AI.</p>
+            <h3 class="text-sm font-bold text-slate-900">Gemini API Key Setup (Syncs to All Devices)</h3>
+            <p class="text-xs text-slate-500">One free Gemini API key from Google AI Studio powers CEO, Admin, and Staff (500 free requests/day). Leave blank to use Built-in Live Data AI.</p>
           </div>
           <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">Model: gemini-2.5-flash</span>
         </div>
 
-        <form id="dualAiConfigForm" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-            <div class="text-xs font-bold text-slate-800">1. CEO &amp; Admin AI Key</div>
+        <form id="dualAiConfigForm" class="space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
             <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Google Account Label</label>
-              <input type="text" id="cfgAdminEmail" value="${escapeHtml(aiConfig.adminEmail || 'eggstradelight@gmail.com')}"
-                placeholder="e.g. eggstradelight@gmail.com" class="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Google Account Label (Optional)</label>
+              <input type="text" id="cfgAdminEmail" value="${escapeHtml(aiConfig.primaryEmail || aiConfig.adminEmail || '')}"
+                placeholder="e.g. jyothiinfotech1@gmail.com" class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white" />
             </div>
             <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Gemini API Key (Admin/CEO)</label>
-              <input type="password" id="cfgAdminKey" value="${escapeHtml(aiConfig.adminKey || '')}"
-                placeholder="AIzaSy... (from Google AI Studio)" class="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-white" />
-            </div>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-            <div class="text-xs font-bold text-slate-800">2. Staff &amp; Operations AI Key</div>
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Google Account Label</label>
-              <input type="text" id="cfgStaffEmail" value="${escapeHtml(aiConfig.staffEmail || 'jyothiinfotech1@gmail.com')}"
-                placeholder="e.g. jyothiinfotech1@gmail.com" class="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
-            </div>
-            <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Gemini API Key (Staff)</label>
-              <input type="password" id="cfgStaffKey" value="${escapeHtml(aiConfig.staffKey || '')}"
-                placeholder="AIzaSy... (from Google AI Studio)" class="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-white" />
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Gemini API Key *</label>
+              <input type="password" id="cfgAdminKey" value="${escapeHtml(primaryKey)}"
+                placeholder="AIzaSy... (from Google AI Studio)" class="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white" />
             </div>
           </div>
 
-          <div class="md:col-span-2 flex items-center justify-between flex-wrap gap-2">
-            <span class="text-[11px] text-slate-500">Keys are saved in Firestore (<code class="font-mono text-slate-700">meta/ai_config</code>) and restricted to CEO/Admin edits.</span>
+          <details class="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5">
+            <summary class="text-xs font-semibold text-slate-600 cursor-pointer select-none">Optional: Add a 2nd Staff-Only Key Later (to double to 1,000 RPD)</summary>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Staff Account Label</label>
+                <input type="text" id="cfgStaffEmail" value="${escapeHtml(aiConfig.staffEmail || '')}"
+                  placeholder="Optional 2nd Gmail label" class="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Optional 2nd Gemini API Key (Staff)</label>
+                <input type="password" id="cfgStaffKey" value="${escapeHtml(staffKey)}"
+                  placeholder="Leave blank to share the single key above" class="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white" />
+              </div>
+            </div>
+          </details>
+
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-[11px] text-slate-500">Saved in Firestore (<code class="font-mono text-slate-700">meta/ai_config</code>) — editable only by CEO/Admin.</span>
             <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm">
-              Save Dual AI Keys
+              Save Gemini API Key
             </button>
           </div>
         </form>
@@ -532,6 +552,8 @@ export function initCloudAIMonitor({ db, getState, refreshIcons, showToast, isEx
         await setDoc(
           doc(db, 'meta', 'ai_config'),
           {
+            primaryEmail: adminEmail,
+            primaryKey: adminKey,
             adminEmail,
             adminKey,
             staffEmail,
@@ -541,7 +563,7 @@ export function initCloudAIMonitor({ db, getState, refreshIcons, showToast, isEx
           },
           { merge: true }
         );
-        showToast('Dual Gemini API keys saved and synced to all devices!', 'success');
+        showToast(staffKey ? 'Dual Gemini API keys saved!' : 'Gemini API key saved and synced to all devices!', 'success');
       } catch (err) {
         showToast(`Could not save keys: ${err.message}`, 'error');
       }
