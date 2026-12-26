@@ -133,7 +133,7 @@ export async function onRequestPost({ request, env }) {
     `Be concise, practical, and use INR (₹). Live Cloudflare D1 snapshot:\n${JSON.stringify(snapshot)}`;
 
   const fullText = `${systemPrompt}\n\nUser question: ${prompt}`;
-  const model = 'gemini-2.5-flash';
+  const model = 'gemini-3.5-flash-lite';
 
   try {
     const res = await fetch(

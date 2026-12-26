@@ -70,7 +70,7 @@ export async function onRequestGet({ request, env }) {
         configured: envKeyConfigured || dbKeyConfigured,
         keySource: envKeyConfigured ? 'cloudflare_secret' : (dbKeyConfigured ? 'd1_settings' : 'none'),
         accountLabel: labelRow?.value || (envKeyConfigured ? 'Cloudflare Worker Secret (GEMINI_API_KEY)' : ''),
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         limits: { rpd: 500, rpm: 15, tpm: 250000 },
         todayRpd: Number(rpdRow?.rpd) || 0,
         todayTokens: Number(rpdRow?.today_tokens) || 0,
