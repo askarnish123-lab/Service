@@ -14,43 +14,42 @@ service cloud.firestore {
       return isSignedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
 
-    function isCEO() {
-      return isAuthorizedStaff() && staffDoc().data.role == 'CEO';
+    function isCEOOrAdmin() {
+      return isAuthorizedStaff() && (staffDoc().data.role == 'CEO' || staffDoc().data.role == 'Admin');
     }
 
-    // Staff directory: all authorized staff/CEO can read; only CEO can add/edit/delete staff.
-    // Exception: allows the very first user to register their own profile if they create their own doc.
     match /staff/{uid} {
       allow read: if isSignedIn();
-      allow create: if isCEO() || (isSignedIn() && request.auth.uid == uid);
-      allow update, delete: if isCEO();
+      allow create: if isCEOOrAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow update: if isCEOOrAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow delete: if isCEOOrAdmin();
     }
 
-    // Service tickets: accessible only to authenticated Jyothi Infotech staff & CEO.
-    // Payment verification & completion is enforced to match the assigned engineer's UID.
     match /tickets/{ticketId} {
       allow read: if isAuthorizedStaff();
       allow create: if isAuthorizedStaff();
       allow update: if isAuthorizedStaff() && (
-        // If marking payment received / completed, must be the assigned engineer
         !(request.resource.data.status == 'completed' && resource.data.status != 'completed') ||
         (resource.data.assignedEngineerId == request.auth.uid)
       );
-      allow delete: if isCEO();
+      allow delete: if isCEOOrAdmin();
     }
 
-    // Inventory & usage logs: accessible to all authorized staff & CEO.
     match /inventory/{itemId} {
       allow read, create, update: if isAuthorizedStaff();
-      allow delete: if isCEO();
+      allow delete: if isCEOOrAdmin();
     }
 
     match /usage_logs/{logId} {
       allow read, create: if isAuthorizedStaff();
-      allow update, delete: if isCEO();
+      allow update, delete: if isCEOOrAdmin();
     }
 
-    // Atomic ticket counter
+    match /notifications/{notifId} {
+      allow read, create: if isAuthorizedStaff();
+      allow update, delete: if isCEOOrAdmin();
+    }
+
     match /meta/{docId} {
       allow read, write: if isAuthorizedStaff();
     }

@@ -33,8 +33,8 @@ if (isFirebaseConfigured) {
 }
 
 /**
- * Allows the CEO to create a new Firebase Auth staff login without signing out
- * the currently authenticated CEO session.
+ * Allows CEO or Admin to create a new Firebase Auth staff login without signing out
+ * the currently authenticated session.
  */
 export async function createStaffAuthAccount(email, password) {
   if (!isFirebaseConfigured) {

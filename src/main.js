@@ -27,6 +27,8 @@ import {
   isFirebaseConfigured,
   createStaffAuthAccount
 } from './firebase.js';
+import { initAIAssistant } from './ai-assistant.js';
+import { initNotifications, sendMobileNotification } from './notifications.js';
 
 const STAGES = [
   { id: 'pending_estimation', label: 'Pending Estimation', short: 'Intake', color: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -55,14 +57,12 @@ let currentStageFilter = 'all';
 let openTicketId = null;
 let unsubscribers = [];
 
-// Camera state
 let cameraStream = null;
 let cameraFacingMode = 'environment';
 let activeCameraTarget = null;
 let capturedProductPhoto = null;
 let capturedSerialPhoto = null;
 
-// Chart instances
 let pipelineChartInstance = null;
 let productChartInstance = null;
 
@@ -87,6 +87,10 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function isExecRole(profile) {
+  return Boolean(profile && (profile.role === 'CEO' || profile.role === 'Admin'));
 }
 
 function getStaffById(uid) {
@@ -133,12 +137,16 @@ function showScreen(screenId) {
   refreshIcons();
 }
 
+const aiAssistant = initAIAssistant(() => state, refreshIcons, showToast);
+const notifController = initNotifications(() => state, id => openTicketDetail(id), refreshIcons, showToast);
+
 // --- FIRESTORE REAL-TIME SUBSCRIPTIONS ---
 function clearSubscriptions() {
   unsubscribers.forEach(fn => {
     try { fn(); } catch (_) {}
   });
   unsubscribers = [];
+  notifController.stopNotificationListener();
 }
 
 function startRealtimeSync() {
@@ -177,8 +185,11 @@ function startRealtimeSync() {
         if (me) state.currentProfile = me;
       }
       renderAll();
+      notifController.renderNotificationsList();
     }, err => showToast('Staff sync error: ' + err.message, 'error'))
   );
+
+  notifController.startNotificationListener();
 }
 
 // --- NAVIGATION & HEADER ---
@@ -190,19 +201,19 @@ function renderHeaderAndRole() {
   document.getElementById('headerUserRole').textContent = user.role;
 
   const banner = document.getElementById('roleBannerText');
-  if (user.role === 'CEO') {
-    banner.innerHTML = `<span class="inline-flex items-center gap-1.5 font-semibold text-blue-800"><i data-lucide="crown" class="w-3.5 h-3.5 text-amber-500"></i> ${escapeHtml(user.name)} (CEO)</span><span class="hidden sm:inline text-blue-700/80">— Full live visibility across all service tickets, staff &amp; inventory.</span>`;
+  if (isExecRole(user)) {
+    banner.innerHTML = `<span class="inline-flex items-center gap-1.5 font-semibold text-blue-800"><i data-lucide="crown" class="w-3.5 h-3.5 text-amber-500"></i> ${escapeHtml(user.name)} (${escapeHtml(user.role)})</span><span class="hidden sm:inline text-blue-700/80">— Full visibility across all tickets, staff, inventory &amp; alerts.</span>`;
   } else {
     const myCount = state.tickets.filter(t => t.assignedEngineerId === user.id && !['completed', 'declined'].includes(t.status)).length;
     banner.innerHTML = `<span class="inline-flex items-center gap-1.5 font-semibold text-blue-800"><i data-lucide="wrench" class="w-3.5 h-3.5"></i> ${escapeHtml(user.name)} (${escapeHtml(user.role)})</span><span class="text-blue-700/80">— ${myCount} active assigned job${myCount === 1 ? '' : 's'}.</span>`;
   }
 
-  document.getElementById('btnOpenAddStaff').classList.toggle('hidden', user.role !== 'CEO');
+  document.getElementById('btnOpenAddStaff').classList.toggle('hidden', !isExecRole(user));
 
   const filterEng = document.getElementById('filterEngineer');
   const prevVal = filterEng.value;
   filterEng.innerHTML = `<option value="all">All Engineers</option><option value="unassigned">Unassigned</option>` +
-    state.staff.filter(s => s.role === 'Engineer' || s.role === 'CEO').map(s =>
+    state.staff.filter(s => ['Engineer', 'CEO', 'Admin'].includes(s.role)).map(s =>
       `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`
     ).join('');
   if ([...filterEng.options].some(o => o.value === prevVal)) filterEng.value = prevVal;
@@ -219,7 +230,12 @@ function switchView(viewName) {
       active ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
     }`;
   });
-  document.getElementById('mobileNav').classList.add('hidden');
+  document.querySelectorAll('.mob-nav-btn').forEach(btn => {
+    const active = btn.dataset.nav === viewName;
+    btn.className = `mob-nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-semibold ${
+      active ? 'text-blue-600 bg-blue-50' : 'text-slate-600'
+    }`;
+  });
   renderAll();
 }
 
@@ -238,22 +254,22 @@ function renderDashboard() {
 
   document.getElementById('kpiGrid').innerHTML = `
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Active Service Jobs</span><i data-lucide="activity" class="w-4 h-4 text-blue-600"></i></div>
+      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Active Jobs</span><i data-lucide="activity" class="w-4 h-4 text-blue-600"></i></div>
       <div class="text-2xl font-extrabold text-slate-900">${activeCount}</div>
-      <div class="text-[11px] text-slate-500 mt-1">${completedTickets.length} completed overall</div>
+      <div class="text-[11px] text-slate-500 mt-1">${completedTickets.length} completed</div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Revenue Collected</span><i data-lucide="indian-rupee" class="w-4 h-4 text-emerald-600"></i></div>
+      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Revenue</span><i data-lucide="indian-rupee" class="w-4 h-4 text-emerald-600"></i></div>
       <div class="text-2xl font-extrabold text-emerald-700">${formatINR(revenueCollected)}</div>
-      <div class="text-[11px] text-slate-500 mt-1">Verified by engineers</div>
+      <div class="text-[11px] text-slate-500 mt-1">Verified payments</div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Pending Payment</span><i data-lucide="wallet" class="w-4 h-4 text-purple-600"></i></div>
+      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Pending Pay</span><i data-lucide="wallet" class="w-4 h-4 text-purple-600"></i></div>
       <div class="text-2xl font-extrabold text-purple-700">${formatINR(pendingPayment)}</div>
-      <div class="text-[11px] text-slate-500 mt-1">Dispatched, awaiting verify</div>
+      <div class="text-[11px] text-slate-500 mt-1">Dispatched jobs</div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Low Stock Alerts</span><i data-lucide="package-open" class="w-4 h-4 ${lowStockCount > 0 ? 'text-rose-600' : 'text-slate-400'}"></i></div>
+      <div class="flex items-center justify-between text-slate-500 text-xs font-medium mb-1"><span>Low Stock</span><i data-lucide="package-open" class="w-4 h-4 ${lowStockCount > 0 ? 'text-rose-600' : 'text-slate-400'}"></i></div>
       <div class="text-2xl font-extrabold ${lowStockCount > 0 ? 'text-rose-600' : 'text-slate-900'}">${lowStockCount}</div>
       <div class="text-[11px] text-slate-500 mt-1">${state.inventory.length} parts tracked</div>
     </div>
@@ -261,52 +277,48 @@ function renderDashboard() {
 
   const attentionTickets = state.tickets.filter(t => ['pending_estimation', 'awaiting_approval', 'dispatched'].includes(t.status));
   const attEl = document.getElementById('attentionList');
-  if (attentionTickets.length === 0) {
-    attEl.innerHTML = `<div class="text-xs text-slate-500 py-6 text-center bg-slate-50 rounded-xl">No tickets waiting on estimation or payment verification.</div>`;
-  } else {
-    attEl.innerHTML = attentionTickets.slice(0, 5).map(t => {
-      const st = getStageMeta(t.status);
-      const eng = getStaffById(t.assignedEngineerId);
-      const actionHint = t.status === 'pending_estimation' ? 'Add estimation' : t.status === 'awaiting_approval' ? 'Mark customer OK' : `Verify payment (${eng ? eng.name : 'Engineer'})`;
-      return `
-        <button data-open-ticket="${escapeHtml(t.id)}" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="font-mono text-xs font-bold text-slate-900">${escapeHtml(t.id)}</span>
-              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${st.color}">${escapeHtml(st.short)}</span>
+  attEl.innerHTML = attentionTickets.length === 0
+    ? `<div class="text-xs text-slate-500 py-6 text-center bg-slate-50 rounded-xl">No tickets waiting on estimation or payment verification.</div>`
+    : attentionTickets.slice(0, 5).map(t => {
+        const st = getStageMeta(t.status);
+        const eng = getStaffById(t.assignedEngineerId);
+        const actionHint = t.status === 'pending_estimation' ? 'Add estimation' : t.status === 'awaiting_approval' ? 'Mark customer OK' : `Verify (${eng ? eng.name : 'Engineer'})`;
+        return `
+          <button data-open-ticket="${escapeHtml(t.id)}" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs font-bold text-slate-900">${escapeHtml(t.id)}</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${st.color}">${escapeHtml(st.short)}</span>
+              </div>
+              <div class="text-xs font-medium text-slate-700 truncate mt-0.5">${escapeHtml(t.customer?.name)} · ${escapeHtml(t.productType)}</div>
             </div>
-            <div class="text-xs font-medium text-slate-700 truncate mt-0.5">${escapeHtml(t.customer?.name)} · ${escapeHtml(t.productType)}</div>
-          </div>
-          <span class="text-xs font-semibold text-blue-600 shrink-0">${escapeHtml(actionHint)} &rarr;</span>
-        </button>
-      `;
-    }).join('');
-  }
+            <span class="text-xs font-semibold text-blue-600 shrink-0">${escapeHtml(actionHint)} &rarr;</span>
+          </button>
+        `;
+      }).join('');
 
   const invAlerts = state.inventory.filter(i => i.stock <= i.minStock);
   const invEl = document.getElementById('dashboardInventoryAlerts');
-  let invHtml = '';
-  if (invAlerts.length > 0) {
-    invHtml += invAlerts.map(i => `
-      <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-xs font-bold text-rose-900 truncate">${escapeHtml(i.name)}</div>
-          <div class="text-[11px] text-rose-700">SKU: ${escapeHtml(i.sku)} · Min: ${i.minStock}</div>
+  let invHtml = invAlerts.length > 0
+    ? invAlerts.map(i => `
+        <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-rose-900 truncate">${escapeHtml(i.name)}</div>
+            <div class="text-[11px] text-rose-700">SKU: ${escapeHtml(i.sku)} · Min: ${i.minStock}</div>
+          </div>
+          <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-600 text-white shrink-0">${i.stock} left</span>
         </div>
-        <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-600 text-white shrink-0">${i.stock} left</span>
-      </div>
-    `).join('');
-  } else {
-    invHtml += `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">${state.inventory.length ? 'All inventory parts are above minimum stock.' : 'No inventory items added yet.'}</div>`;
-  }
+      `).join('')
+    : `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">${state.inventory.length ? 'All inventory parts are above minimum stock.' : 'No inventory items added yet.'}</div>`;
+
   if (state.usageLogs.length > 0) {
-    invHtml += `<div class="pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Latest Parts Used</div>`;
-    invHtml += state.usageLogs.slice(0, 3).map(l => `
-      <div class="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs">
-        <div class="min-w-0 truncate"><span class="font-semibold text-slate-800">${escapeHtml(l.itemName)}</span> <span class="text-slate-500">×${l.qty} on ${escapeHtml(l.ticketId)}</span></div>
-        <span class="font-semibold text-slate-700 shrink-0">${formatINR(l.total)}</span>
-      </div>
-    `).join('');
+    invHtml += `<div class="pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Latest Parts Used</div>` +
+      state.usageLogs.slice(0, 3).map(l => `
+        <div class="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0 truncate"><span class="font-semibold text-slate-800">${escapeHtml(l.itemName)}</span> <span class="text-slate-500">×${l.qty} on ${escapeHtml(l.ticketId)}</span></div>
+          <span class="font-semibold text-slate-700 shrink-0">${formatINR(l.total)}</span>
+        </div>
+      `).join('');
   }
   invEl.innerHTML = invHtml;
 
@@ -322,7 +334,7 @@ function renderCharts() {
       type: 'bar',
       data: {
         labels: STAGES.map(s => s.short),
-        datasets: [{ label: 'Tickets', data: stageCounts, backgroundColor: ['#64748b', '#f59e0b', '#2563eb', '#9333ea', '#10b981', '#e11d48'], borderRadius: 8, maxBarThickness: 42 }]
+        datasets: [{ label: 'Tickets', data: stageCounts, backgroundColor: ['#64748b', '#f59e0b', '#2563eb', '#9333ea', '#10b981', '#e11d48'], borderRadius: 8, maxBarThickness: 40 }]
       },
       options: {
         responsive: true,
@@ -382,13 +394,7 @@ function renderTicketsView() {
 
   const container = document.getElementById('ticketsContainer');
   if (filtered.length === 0) {
-    container.innerHTML = `
-      <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-        <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400"><i data-lucide="inbox" class="w-6 h-6"></i></div>
-        <div class="font-semibold text-slate-800">No service tickets found</div>
-        <p class="text-xs text-slate-500">Click "New Intake" to register your first customer service job.</p>
-      </div>
-    `;
+    container.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2"><div class="font-semibold text-slate-800">No service tickets found</div><p class="text-xs text-slate-500">Tap "New Intake" to log a customer device.</p></div>`;
     return;
   }
 
@@ -456,14 +462,14 @@ function renderTicketDetailModal(ticket) {
 
   const stepOrder = ['pending_estimation', 'awaiting_approval', 'in_service', 'dispatched', 'completed'];
   const currentStepIdx = ticket.status === 'declined' ? 1 : Math.max(0, stepOrder.indexOf(ticket.status));
-  const stepperLabels = ['1. Intake', '2. Est. OK', '3. Service & Parts', '4. Dispatch', '5. Paid & Done'];
+  const stepperLabels = ['1. Intake', '2. Est. OK', '3. Service', '4. Dispatch', '5. Done'];
 
   const est = ticket.estimation || { serviceCharge: 0, estimatedParts: 0, notes: '', approved: false };
   const serviceLocked = !est.approved;
   const dispatchLocked = !est.approved || !ticket.assignedEngineerId;
   const payLocked = !ticket.dispatch;
   const pay = ticket.payment || { method: 'Cash', reference: '', discount: 0, received: false };
-  const engineers = state.staff.filter(s => s.role === 'Engineer' || s.role === 'CEO');
+  const engineers = state.staff.filter(s => ['Engineer', 'CEO', 'Admin'].includes(s.role));
   const availableParts = state.inventory.filter(i => i.stock > 0);
 
   document.getElementById('ticketDetailBody').innerHTML = `
@@ -479,7 +485,7 @@ function renderTicketDetailModal(ticket) {
     <div class="bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         <div>
-          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Customer Information</div>
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Customer</div>
           <div class="font-bold text-sm text-slate-900">${escapeHtml(ticket.customer?.name)}</div>
           <div class="text-slate-700 mt-0.5">${escapeHtml(ticket.customer?.phone)}</div>
           <div class="text-slate-600 mt-0.5">${escapeHtml(ticket.customer?.address)}</div>
@@ -498,7 +504,7 @@ function renderTicketDetailModal(ticket) {
         </div>
         <div>
           <div class="text-[11px] font-semibold text-slate-500 mb-1">Serial Number Photo</div>
-          ${ticket.serialPhoto ? `<img src="${escapeHtml(ticket.serialPhoto)}" alt="Serial photo" data-zoom-title="Serial Number Photo — ${escapeHtml(ticket.id)}" class="zoomable-img w-full h-28 object-cover rounded-xl border border-slate-200 cursor-zoom-in" />` : `<div class="h-28 rounded-xl bg-slate-200/60 flex items-center justify-center text-xs text-slate-400">Not captured</div>`}
+          ${ticket.serialPhoto ? `<img src="${escapeHtml(ticket.serialPhoto)}" alt="Serial photo" data-zoom-title="Serial Photo — ${escapeHtml(ticket.id)}" class="zoomable-img w-full h-28 object-cover rounded-xl border border-slate-200 cursor-zoom-in" />` : `<div class="h-28 rounded-xl bg-slate-200/60 flex items-center justify-center text-xs text-slate-400">Not captured</div>`}
         </div>
       </div>
     </div>
@@ -675,7 +681,7 @@ function renderTicketDetailModal(ticket) {
             </div>
           ` : `
             <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              <strong>Restricted to Assigned Engineer:</strong> Only <strong>${escapeHtml(assignedEng ? assignedEng.name : 'the assigned engineer')}</strong> (signed into their account) can verify payment and mark this service completed.
+              <strong>Restricted to Assigned Engineer:</strong> Only <strong>${escapeHtml(assignedEng ? assignedEng.name : 'the assigned engineer')}</strong> can verify payment and mark this service completed.
             </div>
           `
         ) : ''}
@@ -726,6 +732,14 @@ function bindTicketDetailActions(ticket) {
         'estimation.approvalChannel': document.getElementById('detApprovalChannel').value,
         'estimation.approvalRemark': document.getElementById('detApprovalRemark').value.trim()
       });
+      sendMobileNotification({
+        title: `Estimation Approved — ${ticket.id}`,
+        body: `${ticket.customer?.name} (${ticket.productType}) approved estimate. Ready for engineer assignment.`,
+        targetUid: 'CEO_ADMIN',
+        ticketId: ticket.id,
+        senderName: state.currentProfile.name,
+        senderUid: state.currentProfile.id
+      });
       showToast('Customer OK recorded. Service process started!', 'success');
     } catch (err) {
       showToast(err.message, 'error');
@@ -746,7 +760,15 @@ function bindTicketDetailActions(ticket) {
     if (!engId) return showToast('Select an engineer first.', 'warning');
     try {
       await updateDoc(tRef, { assignedEngineerId: engId });
-      showToast('Engineer assigned.', 'success');
+      sendMobileNotification({
+        title: `New Job Assigned: ${ticket.id}`,
+        body: `${ticket.productType} (${ticket.customer?.name}) has been assigned to you.`,
+        targetUid: engId,
+        ticketId: ticket.id,
+        senderName: state.currentProfile.name,
+        senderUid: state.currentProfile.id
+      });
+      showToast('Engineer assigned & notified on mobile!', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -761,13 +783,13 @@ function bindTicketDetailActions(ticket) {
     }
   });
 
-  // Atomic inventory deduction via Firestore transaction
   document.getElementById('btnAddPartToTicket')?.addEventListener('click', async () => {
     const partId = document.getElementById('detPartSelect').value;
     const qty = Math.max(1, parseInt(document.getElementById('detPartQty').value, 10) || 1);
     if (!partId) return showToast('Select a spare part first.', 'warning');
 
     try {
+      let lowAlertItem = null;
       await runTransaction(db, async tx => {
         const invRef = doc(db, 'inventory', partId);
         const invSnap = await tx.get(invRef);
@@ -775,11 +797,16 @@ function bindTicketDetailActions(ticket) {
         const invData = invSnap.data();
         if (invData.stock < qty) throw new Error(`Only ${invData.stock} unit(s) left in stock.`);
 
+        const newStock = invData.stock - qty;
+        if (newStock <= invData.minStock) {
+          lowAlertItem = { name: invData.name, sku: invData.sku, stock: newStock };
+        }
+
         const ticketSnap = await tx.get(tRef);
         const currentParts = ticketSnap.data().partsUsed || [];
         const newPart = { itemId: partId, sku: invData.sku, name: invData.name, qty, unitPrice: invData.price };
 
-        tx.update(invRef, { stock: invData.stock - qty });
+        tx.update(invRef, { stock: newStock });
         tx.update(tRef, { partsUsed: [...currentParts, newPart] });
 
         const logRef = doc(collection(db, 'usage_logs'));
@@ -796,13 +823,23 @@ function bindTicketDetailActions(ticket) {
           engineerName: state.currentProfile?.name || 'Staff'
         });
       });
+
+      if (lowAlertItem) {
+        sendMobileNotification({
+          title: `Low Stock Alert: ${lowAlertItem.name}`,
+          body: `Only ${lowAlertItem.stock} unit(s) left for ${lowAlertItem.sku} after ticket ${ticket.id}.`,
+          targetUid: 'CEO_ADMIN',
+          ticketId: ticket.id,
+          senderName: 'Inventory Monitor',
+          senderUid: state.currentProfile.id
+        });
+      }
       showToast('Part deducted from inventory and added to ticket.', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
   });
 
-  // Atomic inventory return
   body.querySelectorAll('[data-remove-part]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const idx = parseInt(btn.dataset.removePart, 10);
@@ -814,9 +851,7 @@ function bindTicketDetailActions(ticket) {
           if (!removed) return;
           const invRef = doc(db, 'inventory', removed.itemId);
           const invSnap = await tx.get(invRef);
-          if (invSnap.exists()) {
-            tx.update(invRef, { stock: (invSnap.data().stock || 0) + removed.qty });
-          }
+          if (invSnap.exists()) tx.update(invRef, { stock: (invSnap.data().stock || 0) + removed.qty });
           tx.update(tRef, { partsUsed: parts });
         });
         showToast('Part returned to inventory.', 'info');
@@ -846,6 +881,16 @@ function bindTicketDetailActions(ticket) {
         status: 'dispatched',
         dispatch: { mode, details: details || `${mode} handover completed.`, dispatchedAt: nowStamp() }
       });
+      if (ticket.assignedEngineerId) {
+        sendMobileNotification({
+          title: `Dispatched — Verify Payment (${ticket.id})`,
+          body: `${ticket.productType} sent via ${mode}. Please verify payment to complete.`,
+          targetUid: ticket.assignedEngineerId,
+          ticketId: ticket.id,
+          senderName: state.currentProfile.name,
+          senderUid: state.currentProfile.id
+        });
+      }
       showToast(`Dispatched via ${mode}.`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
@@ -866,6 +911,7 @@ function bindTicketDetailActions(ticket) {
     const method = document.getElementById('detPayMethod').value;
     const ref = document.getElementById('detPayRef').value.trim();
     const disc = Math.max(0, Number(document.getElementById('detPayDiscount').value) || 0);
+    const finalAmt = getTicketTotals({ ...ticket, payment: { ...ticket.payment, discount: disc } }).finalTotal;
     try {
       await updateDoc(tRef, {
         status: 'completed',
@@ -878,6 +924,14 @@ function bindTicketDetailActions(ticket) {
           verifiedByUid: state.currentProfile.id,
           verifiedAt: nowStamp()
         }
+      });
+      sendMobileNotification({
+        title: `Completed & Paid: ${ticket.id}`,
+        body: `${state.currentProfile.name} verified ${formatINR(finalAmt)} (${method}) for ${ticket.customer?.name}.`,
+        targetUid: 'CEO_ADMIN',
+        ticketId: ticket.id,
+        senderName: state.currentProfile.name,
+        senderUid: state.currentProfile.id
       });
       showToast('Payment verified & service marked Completed!', 'success');
     } catch (err) {
@@ -905,7 +959,7 @@ function renderInventoryView() {
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><div class="text-xs text-slate-500">Tracked SKUs</div><div class="text-2xl font-extrabold text-slate-900 mt-1">${totalSkus}</div></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><div class="text-xs text-slate-500">Total Units</div><div class="text-2xl font-extrabold text-blue-700 mt-1">${totalUnits}</div></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><div class="text-xs text-slate-500">Stock Value</div><div class="text-2xl font-extrabold text-emerald-700 mt-1">${formatINR(totalVal)}</div></div>
-    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><div class="text-xs text-slate-500">Low / Out of Stock</div><div class="text-2xl font-extrabold ${lowCount > 0 ? 'text-rose-600' : 'text-slate-900'} mt-1">${lowCount}</div></div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><div class="text-xs text-slate-500">Low Stock</div><div class="text-2xl font-extrabold ${lowCount > 0 ? 'text-rose-600' : 'text-slate-900'} mt-1">${lowCount}</div></div>
   `;
 
   const q = (document.getElementById('inventorySearchInput').value || '').trim().toLowerCase();
@@ -913,18 +967,18 @@ function renderInventoryView() {
 
   const tbody = document.getElementById('inventoryTableBody');
   tbody.innerHTML = items.length === 0
-    ? `<tr><td colspan="6" class="px-4 py-6 text-center text-xs text-slate-400">No inventory items yet. Click "Add Inventory Item" above.</td></tr>`
+    ? `<tr><td colspan="6" class="px-4 py-6 text-center text-xs text-slate-400">No inventory items yet.</td></tr>`
     : items.map(i => {
         const isLow = i.stock <= i.minStock;
-        const badge = i.stock === 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800">Out of Stock</span>`
-          : isLow ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">Low Stock</span>`
-          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Healthy</span>`;
+        const badge = i.stock === 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800">Out</span>`
+          : isLow ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">Low</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">OK</span>`;
         return `
           <tr class="hover:bg-slate-50/80">
             <td class="px-4 py-3"><div class="font-semibold text-slate-900">${escapeHtml(i.name)}</div><div class="font-mono text-xs text-slate-400">${escapeHtml(i.sku)}</div></td>
             <td class="px-4 py-3 text-slate-600 text-xs">${escapeHtml(i.category)}</td>
             <td class="px-4 py-3 text-right font-semibold text-slate-800">${formatINR(i.price)}</td>
-            <td class="px-4 py-3 text-center font-bold ${isLow ? 'text-rose-600' : 'text-slate-900'}">${i.stock} <span class="text-[11px] font-normal text-slate-400">(min ${i.minStock})</span></td>
+            <td class="px-4 py-3 text-center font-bold ${isLow ? 'text-rose-600' : 'text-slate-900'}">${i.stock}</td>
             <td class="px-4 py-3 text-center">${badge}</td>
             <td class="px-4 py-3 text-right">
               <div class="inline-flex items-center gap-1">
@@ -960,7 +1014,7 @@ function renderInventoryView() {
         <tr class="hover:bg-slate-50/80 text-xs">
           <td class="px-4 py-3 text-slate-500 font-mono">${escapeHtml(l.date)}</td>
           <td class="px-4 py-3"><button data-open-ticket="${escapeHtml(l.ticketId)}" class="font-mono font-bold text-blue-600 hover:underline">${escapeHtml(l.ticketId)}</button></td>
-          <td class="px-4 py-3 font-medium text-slate-800">${escapeHtml(l.itemName)} <span class="text-slate-400 font-mono">(${escapeHtml(l.sku)})</span></td>
+          <td class="px-4 py-3 font-medium text-slate-800">${escapeHtml(l.itemName)}</td>
           <td class="px-4 py-3 text-center font-bold text-slate-900">${l.qty}</td>
           <td class="px-4 py-3 text-right font-semibold text-slate-900">${formatINR(l.total)}</td>
           <td class="px-4 py-3 text-slate-600">${escapeHtml(l.engineerName)}</td>
@@ -983,7 +1037,7 @@ function renderStaffView() {
       <div class="bg-white rounded-2xl border ${isMe ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200'} p-4 shadow-sm space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl ${s.role === 'CEO' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'} font-bold text-sm flex items-center justify-center shrink-0">
+            <div class="w-10 h-10 rounded-xl ${s.role === 'CEO' || s.role === 'Admin' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'} font-bold text-sm flex items-center justify-center shrink-0">
               ${escapeHtml((s.name || 'JI').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase())}
             </div>
             <div>
@@ -991,12 +1045,9 @@ function renderStaffView() {
               <div class="text-xs text-slate-500">${escapeHtml(s.specialization || s.role)}</div>
             </div>
           </div>
-          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.role === 'CEO' ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-700'}">${escapeHtml(s.role)}</span>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.role === 'CEO' || s.role === 'Admin' ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-700'}">${escapeHtml(s.role)}</span>
         </div>
-        <div class="text-xs text-slate-600 space-y-0.5">
-          <div>${escapeHtml(s.email || '')}</div>
-          <div>${escapeHtml(s.phone || '')}</div>
-        </div>
+        <div class="text-xs text-slate-600 space-y-0.5"><div>${escapeHtml(s.email || '')}</div><div>${escapeHtml(s.phone || '')}</div></div>
         <div class="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 text-center border border-slate-100">
           <div><div class="text-[10px] text-slate-500">Active</div><div class="font-bold text-sm text-blue-700">${activeJobs}</div></div>
           <div><div class="text-[10px] text-slate-500">Completed</div><div class="font-bold text-sm text-emerald-700">${completedJobs}</div></div>
@@ -1007,7 +1058,7 @@ function renderStaffView() {
   }).join('');
 }
 
-// --- CAMERA & IMAGE COMPRESSION ---
+// --- CAMERA & SPARK-SAFE IMAGE COMPRESSION (800px / 0.65 quality) ---
 function stopCamera() {
   if (cameraStream) {
     cameraStream.getTracks().forEach(t => t.stop());
@@ -1035,13 +1086,13 @@ async function startCamera(target) {
 
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: cameraFacingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: cameraFacingMode, width: { ideal: 1024 }, height: { ideal: 768 } },
       audio: false
     });
     document.getElementById('cameraVideo').srcObject = cameraStream;
     document.getElementById('liveCameraPanel').classList.remove('hidden');
     refreshIcons();
-  } catch (err) {
+  } catch {
     errBox.textContent = 'Camera access denied or unavailable. Use the "Upload" button next to Camera.';
     errBox.classList.remove('hidden');
   }
@@ -1070,25 +1121,28 @@ function resetIntakePhotos() {
   stopCamera();
 }
 
+function compressCanvasSource(sourceEl, srcW, srcH) {
+  const maxDim = 800;
+  let width = srcW;
+  let height = srcH;
+  if (width > maxDim || height > maxDim) {
+    const ratio = Math.min(maxDim / width, maxDim / height);
+    width = Math.round(width * ratio);
+    height = Math.round(height * ratio);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d').drawImage(sourceEl, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', 0.65);
+}
+
 function compressFileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = ev => {
       const img = new Image();
-      img.onload = () => {
-        const maxDim = 1280;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
+      img.onload = () => resolve(compressCanvasSource(img, img.width, img.height));
       img.onerror = reject;
       img.src = ev.target.result;
     };
@@ -1103,8 +1157,7 @@ async function uploadPhotoIfPresent(ticketId, name, dataUrl) {
     const ref = storageRef(storage, `tickets/${ticketId}/${name}.jpg`);
     await uploadString(ref, dataUrl, 'data_url');
     return await getDownloadURL(ref);
-  } catch (_) {
-    // Graceful fallback if Firebase Storage bucket is not yet provisioned
+  } catch {
     return dataUrl;
   }
 }
@@ -1160,7 +1213,7 @@ function renderAll() {
   refreshIcons();
 }
 
-// --- EVENT WIRING ---
+// --- GLOBAL EVENTS ---
 document.addEventListener('click', e => {
   const navBtn = e.target.closest('[data-nav]');
   if (navBtn) return switchView(navBtn.dataset.nav);
@@ -1183,8 +1236,8 @@ document.addEventListener('click', e => {
   if (camBtn) return startCamera(camBtn.dataset.openCamera);
 });
 
-document.getElementById('mobileMenuBtn').addEventListener('click', () => {
-  document.getElementById('mobileNav').classList.toggle('hidden');
+document.getElementById('btnMobileOpenAI').addEventListener('click', () => {
+  document.getElementById('btnOpenAI').click();
 });
 
 document.getElementById('btnSignOut').addEventListener('click', async () => {
@@ -1211,6 +1264,7 @@ function closeIntakeModal() {
 }
 document.getElementById('btnQuickNewTicket').addEventListener('click', openIntakeModal);
 document.getElementById('btnTicketsNewIntake').addEventListener('click', openIntakeModal);
+document.getElementById('btnMobileNewIntake').addEventListener('click', openIntakeModal);
 document.getElementById('closeIntakeModal').addEventListener('click', closeIntakeModal);
 document.getElementById('cancelIntakeModal').addEventListener('click', closeIntakeModal);
 
@@ -1221,12 +1275,9 @@ document.getElementById('btnSwitchCamera').addEventListener('click', () => {
 });
 document.getElementById('btnSnapPhoto').addEventListener('click', () => {
   const video = document.getElementById('cameraVideo');
-  const canvas = document.getElementById('cameraCanvas');
   if (!video.videoWidth) return;
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-  setCapturedPhoto(activeCameraTarget, canvas.toDataURL('image/jpeg', 0.8));
+  const dataUrl = compressCanvasSource(video, video.videoWidth, video.videoHeight);
+  setCapturedPhoto(activeCameraTarget, dataUrl);
   stopCamera();
   showToast('Photo captured!', 'success');
 });
@@ -1271,17 +1322,19 @@ document.getElementById('intakeForm').addEventListener('submit', async e => {
 
     const estAmount = Number(document.getElementById('intakeEstAmount').value) || 0;
     const estNotes = document.getElementById('intakeEstNotes').value.trim();
+    const customerName = document.getElementById('intakeCustomerName').value.trim();
+    const productType = document.getElementById('intakeProductType').value;
 
     await setDoc(doc(db, 'tickets', newId), {
       createdAt: nowStamp(),
       createdAtMs: Date.now(),
       createdByUid: state.authUser.uid,
       customer: {
-        name: document.getElementById('intakeCustomerName').value.trim(),
+        name: customerName,
         phone: document.getElementById('intakeCustomerPhone').value.trim(),
         address: document.getElementById('intakeCustomerAddress').value.trim()
       },
-      productType: document.getElementById('intakeProductType').value,
+      productType,
       model: document.getElementById('intakeModel').value.trim(),
       serialNumber: document.getElementById('intakeSerialNumber').value.trim(),
       productPhoto: productPhotoUrl,
@@ -1302,6 +1355,15 @@ document.getElementById('intakeForm').addEventListener('submit', async e => {
       partsUsed: [],
       dispatch: null,
       payment: { method: 'Cash', reference: '', discount: 0, received: false, verifiedBy: null, verifiedByUid: null, verifiedAt: null }
+    });
+
+    sendMobileNotification({
+      title: `New Service Intake: ${newId}`,
+      body: `${customerName} brought ${productType} for service.`,
+      targetUid: 'CEO_ADMIN',
+      ticketId: newId,
+      senderName: state.currentProfile.name,
+      senderUid: state.currentProfile.id
     });
 
     closeIntakeModal();
@@ -1354,7 +1416,7 @@ document.getElementById('inventoryForm').addEventListener('submit', async e => {
   }
 });
 
-// Staff Modal (CEO creates Firebase Auth + Firestore profile)
+// Staff Modal
 document.getElementById('btnOpenAddStaff').addEventListener('click', () => {
   document.getElementById('staffForm').reset();
   document.getElementById('staffModal').classList.remove('hidden');
@@ -1376,16 +1438,9 @@ document.getElementById('staffForm').addEventListener('submit', async e => {
     const specialization = document.getElementById('staffSpec').value.trim() || 'Service Support';
 
     const newUid = await createStaffAuthAccount(email, password);
-    await setDoc(doc(db, 'staff', newUid), {
-      name,
-      email,
-      role,
-      phone,
-      specialization,
-      createdAt: serverTimestamp()
-    });
+    await setDoc(doc(db, 'staff', newUid), { name, email, role, phone, specialization, createdAt: serverTimestamp() });
     closeStaffModal();
-    showToast(`Staff login created for ${name} (${email}).`, 'success');
+    showToast(`Staff login created for ${name} (${role}).`, 'success');
   } catch (err) {
     showToast('Could not create staff: ' + err.message, 'error');
   } finally {
@@ -1408,12 +1463,12 @@ document.getElementById('loginForm').addEventListener('submit', async e => {
       document.getElementById('loginEmail').value.trim(),
       document.getElementById('loginPassword').value
     );
-  } catch (err) {
-    errEl.textContent = 'Invalid email or password. Please check with Jyothi Infotech CEO.';
+  } catch {
+    errEl.textContent = 'Invalid email or password. Please check with Jyothi Infotech CEO/Admin.';
     errEl.classList.remove('hidden');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Sign In to Portal';
+    btn.textContent = 'Sign In to App';
   }
 });
 
@@ -1433,6 +1488,7 @@ document.getElementById('profileSetupForm').addEventListener('submit', async e =
     state.currentProfile = { id: state.authUser.uid, ...profile };
     showScreen('appShell');
     startRealtimeSync();
+    aiAssistant.syncAssistantUI();
     switchView('dashboard');
   } catch (err) {
     showToast('Profile save failed: ' + err.message, 'error');
@@ -1460,6 +1516,7 @@ if (!isFirebaseConfigured) {
       state.currentProfile = { id: snap.id, ...snap.data() };
       showScreen('appShell');
       startRealtimeSync();
+      aiAssistant.syncAssistantUI();
       switchView('dashboard');
     } catch (err) {
       showToast('Failed to load staff profile: ' + err.message, 'error');
