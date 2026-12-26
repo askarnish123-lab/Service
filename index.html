@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jyothi Infotech — Service &amp; Inventory Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- SCREEN 0: FIREBASE NOT CONFIGURED NOTICE -->
+  <div id="configScreen" class="hidden min-h-screen flex items-center justify-center p-4 bg-slate-900 text-white">
+    <div class="max-w-lg w-full bg-slate-800 border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+          <i data-lucide="settings" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold">Firebase Setup Required</h1>
+          <p class="text-xs text-slate-400">Jyothi Infotech Service Portal</p>
+        </div>
+      </div>
+      <p class="text-sm text-slate-300">
+        Add your Firebase web app credentials as environment variables in <strong>Cloudflare Pages</strong> (or in a local <code class="bg-slate-900 px-1.5 py-0.5 rounded text-blue-300">.env</code> file) and redeploy:
+      </p>
+      <ul class="text-xs font-mono bg-slate-900 border border-slate-700 rounded-xl p-3.5 space-y-1 text-blue-300">
+        <li>VITE_FIREBASE_API_KEY</li>
+        <li>VITE_FIREBASE_AUTH_DOMAIN</li>
+        <li>VITE_FIREBASE_PROJECT_ID</li>
+        <li>VITE_FIREBASE_STORAGE_BUCKET</li>
+        <li>VITE_FIREBASE_MESSAGING_SENDER_ID</li>
+        <li>VITE_FIREBASE_APP_ID</li>
+      </ul>
+      <p class="text-xs text-slate-400">See <strong>README.md</strong> in the repository for the step-by-step Firebase + Cloudflare Pages setup guide.</p>
+    </div>
+  </div>
+
+  <!-- SCREEN 1: STAFF & CEO LOGIN -->
+  <div id="authScreen" class="hidden min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950">
+    <div class="max-w-md w-full bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow">
+          <i data-lucide="cpu" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold text-slate-900 leading-tight">Jyothi Infotech</h1>
+          <p class="text-xs text-slate-500">Internal Service &amp; Inventory Portal (Staff &amp; CEO Only)</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Staff Email</label>
+          <input type="email" id="loginEmail" required autocomplete="email" placeholder="staff@jyothiinfotech.com"
+            class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Enter your password"
+            class="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600" />
+        </div>
+        <div id="loginError" class="hidden text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-3 py-2"></div>
+        <button type="submit" id="btnLoginSubmit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-colors">
+          Sign In to Portal
+        </button>
+      </form>
+
+      <p class="text-[11px] text-center text-slate-400">
+        Authorized Jyothi Infotech personnel only. Contact the CEO to create or reset a staff account.
+      </p>
+    </div>
+  </div>
+
+  <!-- SCREEN 2: FIRST-TIME PROFILE SETUP (for first CEO login) -->
+  <div id="profileSetupScreen" class="hidden min-h-screen flex items-center justify-center p-4 bg-slate-900">
+    <div class="max-w-md w-full bg-white rounded-2xl shadow-2xl p-6 space-y-4">
+      <h2 class="text-lg font-bold text-slate-900">Complete Your Staff Profile</h2>
+      <p class="text-xs text-slate-500">Your Firebase login succeeded. Save your Jyothi Infotech profile to enter the portal.</p>
+      <form id="profileSetupForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
+          <input type="text" id="setupName" required placeholder="e.g. S. Venkatesh"
+            class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Phone *</label>
+          <input type="tel" id="setupPhone" required placeholder="e.g. 90543 44544"
+            class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Role *</label>
+          <select id="setupRole" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white">
+            <option value="CEO">CEO / Admin</option>
+            <option value="Engineer">Service Engineer</option>
+            <option value="Front Desk">Front Desk Staff</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Specialization</label>
+          <input type="text" id="setupSpec" placeholder="e.g. Operations & Approvals"
+            class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm">
+          Save Profile &amp; Enter Portal
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- SCREEN 3: MAIN AUTHENTICATED APP -->
+  <div id="appShell" class="hidden min-h-screen flex flex-col">
+    <!-- Top Navigation Header -->
+    <header class="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shrink-0">
+            <i data-lucide="cpu" class="w-5 h-5 text-white"></i>
+          </div>
+          <div class="truncate">
+            <div class="font-bold text-sm sm:text-base leading-tight tracking-tight truncate">Jyothi Infotech</div>
+            <div class="text-[11px] text-slate-400 leading-tight truncate">Service &amp; Inventory Portal</div>
+          </div>
+        </div>
+
+        <nav class="hidden md:flex items-center gap-1" id="desktopNav">
+          <button data-nav="dashboard" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
+          </button>
+          <button data-nav="tickets" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+            <i data-lucide="wrench" class="w-4 h-4"></i> Service Tickets
+          </button>
+          <button data-nav="inventory" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+            <i data-lucide="package" class="w-4 h-4"></i> Inventory
+          </button>
+          <button data-nav="staff" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+            <i data-lucide="users" class="w-4 h-4"></i> Staff &amp; CEO
+          </button>
+        </nav>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="hidden sm:flex items-center gap-2 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+            <i data-lucide="shield-check" class="w-4 h-4 text-blue-400"></i>
+            <span id="headerUserName" class="font-semibold text-white max-w-[150px] truncate"></span>
+            <span id="headerUserRole" class="px-1.5 py-0.5 rounded bg-blue-600/30 text-blue-200 text-[10px] font-bold"></span>
+          </div>
+          <button id="btnSignOut" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white text-xs font-semibold transition-colors inline-flex items-center gap-1" title="Sign Out">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i> <span class="hidden sm:inline">Sign Out</span>
+          </button>
+          <button id="mobileMenuBtn" class="md:hidden p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200" aria-label="Toggle Menu">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="mobileNav" class="hidden md:hidden border-t border-slate-800 bg-slate-900 px-3 py-2 space-y-1">
+        <button data-nav="dashboard" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2.5">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
+        </button>
+        <button data-nav="tickets" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2.5">
+          <i data-lucide="wrench" class="w-4 h-4"></i> Service Tickets
+        </button>
+        <button data-nav="inventory" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2.5">
+          <i data-lucide="package" class="w-4 h-4"></i> Inventory
+        </button>
+        <button data-nav="staff" class="nav-btn w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2.5">
+          <i data-lucide="users" class="w-4 h-4"></i> Staff &amp; CEO
+        </button>
+      </div>
+    </header>
+
+    <!-- Role Context Banner -->
+    <div class="bg-blue-50 border-b border-blue-100 text-blue-900 text-xs sm:text-sm">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2" id="roleBannerText"></div>
+        <div class="flex items-center gap-2">
+          <button id="btnQuickNewTicket" class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-colors">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> New Service Intake
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6">
+      <!-- DASHBOARD -->
+      <section id="view-dashboard" class="space-y-6 animate-fade-in">
+        <div id="kpiGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"></div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm lg:col-span-2">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Service Pipeline Breakdown</h2>
+                <p class="text-xs text-slate-500">Live Firestore count of jobs across every stage</p>
+              </div>
+              <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700" id="totalTicketsBadge">0 Jobs</span>
+            </div>
+            <div class="relative h-64"><canvas id="pipelineChart"></canvas></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+            <div class="mb-4">
+              <h2 class="text-base font-bold text-slate-900">Devices by Category</h2>
+              <p class="text-xs text-slate-500">Laptop, Desktop, Monitor, CPU, Camera, Printer</p>
+            </div>
+            <div class="relative h-64"><canvas id="productChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="clock-alert" class="w-4 h-4 text-amber-500"></i> Needs Attention
+              </h2>
+              <button data-goto-tickets="all" class="text-xs font-semibold text-blue-600 hover:text-blue-700">View all &rarr;</button>
+            </div>
+            <div id="attentionList" class="space-y-2.5"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-500"></i> Inventory Alerts &amp; Recent Usage
+              </h2>
+              <button data-goto-inventory="true" class="text-xs font-semibold text-blue-600 hover:text-blue-700">Open Inventory &rarr;</button>
+            </div>
+            <div id="dashboardInventoryAlerts" class="space-y-2.5"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SERVICE TICKETS -->
+      <section id="view-tickets" class="hidden space-y-4 animate-fade-in">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="relative flex-1">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input type="text" id="ticketSearchInput" placeholder="Search ticket ID, customer name, phone, serial no..."
+                class="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="filterProduct" class="text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white">
+                <option value="all">All Products</option>
+                <option value="Laptop">Laptop</option>
+                <option value="Desktop">Desktop</option>
+                <option value="Monitor">Monitor</option>
+                <option value="CPU">CPU</option>
+                <option value="Camera">Camera</option>
+                <option value="Printer">Printer</option>
+              </select>
+              <select id="filterEngineer" class="text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white">
+                <option value="all">All Engineers</option>
+              </select>
+              <button id="btnTicketsNewIntake" class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm">
+                <i data-lucide="plus" class="w-4 h-4"></i> New Intake
+              </button>
+            </div>
+          </div>
+          <div id="stageFilterPills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+        </div>
+        <div id="ticketsContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+      </section>
+
+      <!-- INVENTORY -->
+      <section id="view-inventory" class="hidden space-y-5 animate-fade-in">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-xl font-bold text-slate-900">Spare Parts &amp; Inventory</h1>
+            <p class="text-xs sm:text-sm text-slate-500">Live Firestore stock tracking with atomic deduction when parts are used in service.</p>
+          </div>
+          <button id="btnOpenAddInventory" class="inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm">
+            <i data-lucide="package-plus" class="w-4 h-4"></i> Add Inventory Item
+          </button>
+        </div>
+
+        <div id="inventoryStatsGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-slate-900">Current Stock Catalog</h2>
+            <input type="text" id="inventorySearchInput" placeholder="Filter parts by name or SKU..."
+              class="text-sm border border-slate-200 rounded-xl px-3 py-1.5 sm:w-64" />
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">Part / SKU</th>
+                  <th class="px-4 py-3">Category</th>
+                  <th class="px-4 py-3 text-right">Unit Price</th>
+                  <th class="px-4 py-3 text-center">In Stock</th>
+                  <th class="px-4 py-3 text-center">Status</th>
+                  <th class="px-4 py-3 text-right">Restock</th>
+                </tr>
+              </thead>
+              <tbody id="inventoryTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-4 border-b border-slate-100">
+            <h2 class="text-sm font-bold text-slate-900">Inventory Usage Monitoring Log</h2>
+            <p class="text-xs text-slate-500">Every spare part deducted for a service job is logged here with engineer and ticket ID.</p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">Date &amp; Time</th>
+                  <th class="px-4 py-3">Ticket ID</th>
+                  <th class="px-4 py-3">Part Used</th>
+                  <th class="px-4 py-3 text-center">Qty</th>
+                  <th class="px-4 py-3 text-right">Amount</th>
+                  <th class="px-4 py-3">Logged By</th>
+                </tr>
+              </thead>
+              <tbody id="usageLogTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- STAFF & CEO -->
+      <section id="view-staff" class="hidden space-y-5 animate-fade-in">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-xl font-bold text-slate-900">Jyothi Infotech Team &amp; Access</h1>
+            <p class="text-xs sm:text-sm text-slate-500">Only the CEO can create new staff logins. Only the assigned engineer can verify payment and complete a ticket.</p>
+          </div>
+          <button id="btnOpenAddStaff" class="hidden inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm">
+            <i data-lucide="user-plus" class="w-4 h-4"></i> Create Staff Login
+          </button>
+        </div>
+        <div id="staffGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL 1: NEW SERVICE INTAKE -->
+  <div id="intakeModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-slate-200 my-auto max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">New Service Intake</h2>
+          <p class="text-xs text-slate-500">Customer details, product info, live camera capture &amp; problem description</p>
+        </div>
+        <button id="closeIntakeModal" class="p-2 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <form id="intakeForm" class="p-5 overflow-y-auto space-y-5 flex-1">
+        <div class="space-y-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="user" class="w-3.5 h-3.5 text-blue-600"></i> Customer Details
+          </h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Customer Name *</label>
+              <input type="text" id="intakeCustomerName" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Phone Number *</label>
+              <input type="tel" id="intakeCustomerPhone" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Address *</label>
+            <textarea id="intakeCustomerAddress" required rows="2" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"></textarea>
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-2 border-t border-slate-100">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="monitor-smartphone" class="w-3.5 h-3.5 text-blue-600"></i> Service Product
+          </h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Product Category *</label>
+              <select id="intakeProductType" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white">
+                <option value="Laptop">Laptop</option>
+                <option value="Desktop">Desktop</option>
+                <option value="Monitor">Monitor</option>
+                <option value="CPU">CPU</option>
+                <option value="Camera">Camera</option>
+                <option value="Printer">Printer</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Serial Number *</label>
+              <input type="text" id="intakeSerialNumber" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Brand / Model (Optional)</label>
+            <input type="text" id="intakeModel" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-2 border-t border-slate-100">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <i data-lucide="camera" class="w-3.5 h-3.5 text-blue-600"></i> Product &amp; Serial Number Photos
+            </h3>
+            <span class="text-[11px] text-slate-400">Saved to Firebase Storage</span>
+          </div>
+
+          <div id="liveCameraPanel" class="hidden bg-slate-950 rounded-xl p-3 space-y-2.5 text-white">
+            <div class="flex items-center justify-between text-xs">
+              <span id="liveCameraTargetLabel" class="font-semibold text-blue-300">Capturing Photo</span>
+              <button type="button" id="btnCloseLiveCamera" class="text-slate-300 hover:text-white px-2 py-0.5 rounded bg-slate-800">Close</button>
+            </div>
+            <div class="relative rounded-lg overflow-hidden bg-black aspect-video flex items-center justify-center">
+              <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+              <canvas id="cameraCanvas" class="hidden"></canvas>
+            </div>
+            <div class="flex items-center justify-center gap-2">
+              <button type="button" id="btnSwitchCamera" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium inline-flex items-center gap-1.5">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Flip Camera
+              </button>
+              <button type="button" id="btnSnapPhoto" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold inline-flex items-center gap-1.5">
+                <i data-lucide="aperture" class="w-4 h-4"></i> Capture Photo
+              </button>
+            </div>
+          </div>
+
+          <div id="cameraErrorBanner" class="hidden text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2"></div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="border border-dashed border-slate-300 rounded-xl p-3 bg-slate-50/70 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-700">1. Product Photo</span>
+                <button type="button" id="clearProductPhoto" class="hidden text-[11px] text-rose-600 hover:underline">Remove</button>
+              </div>
+              <div id="productPhotoPreview" class="h-32 rounded-lg bg-slate-200/70 flex flex-col items-center justify-center text-slate-400 text-xs overflow-hidden">
+                <i data-lucide="image" class="w-6 h-6 mb-1"></i><span>No photo captured</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" data-open-camera="product" class="flex-1 inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium py-2 rounded-lg">
+                  <i data-lucide="camera" class="w-3.5 h-3.5"></i> Camera
+                </button>
+                <label class="flex-1 inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium py-2 rounded-lg cursor-pointer">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i> Upload
+                  <input type="file" id="productPhotoFile" accept="image/*" capture="environment" class="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <div class="border border-dashed border-slate-300 rounded-xl p-3 bg-slate-50/70 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-700">2. Serial Number Photo</span>
+                <button type="button" id="clearSerialPhoto" class="hidden text-[11px] text-rose-600 hover:underline">Remove</button>
+              </div>
+              <div id="serialPhotoPreview" class="h-32 rounded-lg bg-slate-200/70 flex flex-col items-center justify-center text-slate-400 text-xs overflow-hidden">
+                <i data-lucide="barcode" class="w-6 h-6 mb-1"></i><span>No photo captured</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" data-open-camera="serial" class="flex-1 inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium py-2 rounded-lg">
+                  <i data-lucide="camera" class="w-3.5 h-3.5"></i> Camera
+                </button>
+                <label class="flex-1 inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium py-2 rounded-lg cursor-pointer">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i> Upload
+                  <input type="file" id="serialPhotoFile" accept="image/*" capture="environment" class="hidden" />
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-slate-100">
+          <label class="block text-xs font-semibold text-slate-700">Problem Description *</label>
+          <textarea id="intakeProblem" required rows="3" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Initial Estimation (₹) <span class="font-normal text-slate-400">(optional)</span></label>
+            <input type="number" id="intakeEstAmount" min="0" step="1" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Estimation Notes <span class="font-normal text-slate-400">(optional)</span></label>
+            <input type="text" id="intakeEstNotes" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+      </form>
+
+      <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50 rounded-b-2xl flex items-center justify-end gap-2 shrink-0">
+        <button type="button" id="cancelIntakeModal" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-200/70 rounded-xl">Cancel</button>
+        <button type="submit" id="btnSubmitIntake" form="intakeForm" class="px-5 py-2 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm">
+          Create Service Ticket
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: TICKET DETAIL DRAWER -->
+  <div id="ticketDetailModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex justify-end">
+    <div class="bg-white w-full max-w-3xl h-full shadow-2xl flex flex-col animate-slide-in">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="detailTicketId" class="font-mono text-sm font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-lg"></span>
+            <span id="detailStatusBadge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full"></span>
+          </div>
+          <p id="detailSubtitle" class="text-xs text-slate-500 mt-1 truncate"></p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnPrintTicket" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-lg">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Slip
+          </button>
+          <button id="closeTicketDetail" class="p-2 rounded-lg hover:bg-slate-200/70 text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+      </div>
+      <div id="ticketDetailBody" class="flex-1 overflow-y-auto p-5 space-y-5"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: ADD INVENTORY -->
+  <div id="inventoryModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900">Add Spare Part to Inventory</h2>
+        <button id="closeInventoryModal" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="inventoryForm" class="p-5 space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Part Name *</label>
+          <input type="text" id="invName" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">SKU / Code *</label>
+            <input type="text" id="invSku" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Category *</label>
+            <select id="invCategory" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white">
+              <option value="Laptop Parts">Laptop Parts</option>
+              <option value="Desktop & CPU">Desktop &amp; CPU</option>
+              <option value="Monitor Parts">Monitor Parts</option>
+              <option value="Printer Parts">Printer Parts</option>
+              <option value="Camera & CCTV">Camera &amp; CCTV</option>
+              <option value="Cables & Consumables">Cables &amp; Consumables</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Price (₹) *</label>
+            <input type="number" id="invPrice" required min="0" step="1" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Initial Qty *</label>
+            <input type="number" id="invStock" required min="0" step="1" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Min Alert *</label>
+            <input type="number" id="invMinStock" required min="1" step="1" value="3" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" id="cancelInventoryModal" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" class="px-4 py-2 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl">Save Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: CREATE STAFF LOGIN (CEO ONLY) -->
+  <div id="staffModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900">Create Jyothi Infotech Staff Login</h2>
+        <button id="closeStaffModal" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="staffForm" class="p-5 space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
+          <input type="text" id="staffName" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Login Email *</label>
+            <input type="email" id="staffEmail" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Password (min 6) *</label>
+            <input type="password" id="staffPassword" required minlength="6" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Role *</label>
+            <select id="staffRole" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white">
+              <option value="Engineer">Service Engineer</option>
+              <option value="Front Desk">Front Desk Staff</option>
+              <option value="CEO">CEO / Admin</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Phone *</label>
+            <input type="tel" id="staffPhone" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Specialization</label>
+          <input type="text" id="staffSpec" placeholder="e.g. Laptop & Printer Repair" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" id="cancelStaffModal" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl">Cancel</button>
+          <button type="submit" id="btnSubmitStaff" class="px-4 py-2 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl">Create Staff Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: IMAGE LIGHTBOX -->
+  <div id="lightboxModal" class="hidden fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4">
+    <div class="max-w-3xl w-full space-y-3">
+      <div class="flex items-center justify-between text-white">
+        <span id="lightboxTitle" class="text-sm font-semibold">Photo Preview</span>
+        <button id="closeLightbox" class="p-2 rounded-lg bg-white/10 hover:bg-white/20"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <img id="lightboxImg" src="" alt="Captured device photo" class="w-full max-h-[80vh] object-contain rounded-xl bg-slate-900" />
+    </div>
+  </div>
+
+  <div id="printArea" class="hidden"></div>
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[70] space-y-2 max-w-sm w-full pointer-events-none"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
