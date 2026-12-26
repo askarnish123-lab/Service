@@ -106,6 +106,12 @@ document.getElementById('btnInstallApp').addEventListener('click', async () => {
 });
 
 async function showNativeAlert(title, body) {
+  if (window.JIAndroid && typeof window.JIAndroid.showNotification === 'function') {
+    try {
+      window.JIAndroid.showNotification(String(title || 'Jyothi Infotech'), String(body || ''));
+    } catch {}
+    return;
+  }
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     if (swRegistration && swRegistration.showNotification) {
@@ -1058,7 +1064,19 @@ document.getElementById('btnOpenNotifications').addEventListener('click', () => 
 });
 document.getElementById('btnCloseNotifications').addEventListener('click', () => document.getElementById('notifDrawer').classList.add('hidden'));
 document.getElementById('btnEnablePush').addEventListener('click', async () => {
-  if (!('Notification' in window)) return showToast('Notifications not supported in this browser.', 'error');
+  if (window.JIAndroid && typeof window.JIAndroid.showNotification === 'function') {
+    if (typeof window.JIAndroid.hasNotificationPermission === 'function' && !window.JIAndroid.hasNotificationPermission()) {
+      window.JIAndroid.requestNotificationPermission();
+      showToast('Tap Allow on the Android notification popup, then tap again to test.', 'info');
+      return;
+    }
+    await showNativeAlert('Jyothi Infotech Alerts Active', 'Native Android status-bar notifications are working on this phone!');
+    showToast('Native Android alerts enabled!', 'success');
+    return;
+  }
+  if (!('Notification' in window)) {
+    return showToast('Reinstall the updated JI Service APK for native status-bar popups (in-app live alerts still work!).', 'info');
+  }
   const perm = await Notification.requestPermission();
   if (perm === 'granted') {
     await showNativeAlert('Jyothi Infotech Alerts Active', 'You will now receive live service & broadcast alerts on this device.');
