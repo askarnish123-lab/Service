@@ -1,7 +1,7 @@
 {
-  "name": "Jyothi Infotech Service App",
+  "name": "Jyothi Infotech Service & Inventory",
   "short_name": "JI Service",
-  "description": "Internal Service, Inventory & AI Portal for Jyothi Infotech CEO, Admin & Staff",
+  "description": "Jyothi Infotech Mobile Service, Inventory, Notifications & AI App",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

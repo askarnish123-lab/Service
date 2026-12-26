@@ -1,0 +1,12 @@
+name = "jyothi-service"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = "public"
+
+# Bind your D1 database in Cloudflare Pages -> Settings -> Bindings:
+#   Variable name: DB
+#   D1 database:   jyothi-service-db
+#
+# Optional: Bind a Cloudflare R2 bucket for full cloud photo storage:
+#   Variable name: PHOTOS
+#   R2 bucket:     jyothi-service-photos
+# (If PHOTOS is not bound yet, compressed photos automatically save in D1!)
