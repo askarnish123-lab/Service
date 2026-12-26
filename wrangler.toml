@@ -1,0 +1,8 @@
+name = "jyothi-infotech-service"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jyothi-service-db"
+database_id = "d2f1ea12-4e86-4c8f-9e3b-282d7afcab20"
