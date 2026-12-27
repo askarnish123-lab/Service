@@ -369,6 +369,384 @@ function renderTicketsView() {
     : '<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-400">No service tickets found. Click "New Intake" to create one.</div>';
 }
 
+// --- CUSTOMER WHATSAPP, TRACKING & DIGITAL JOB CARD / INVOICE (GST & NON-GST) ---
+const JI_COMPANY = {
+  name: 'Jyothi Infotech',
+  address: 'VCTV Main Road, near Swasthik & Co, SBT Complex, Ground Floor, Nehru Street, Erode Fort, Erode, Tamil Nadu',
+  gstin: '33AUVPJ0104H2ZV',
+  state: 'Tamil Nadu (Code: 33)',
+  owner: 'Jyothi Venkatesh'
+};
+
+function getTicketTrackUrl(ticketId) {
+  return `${window.location.origin}/track?id=${encodeURIComponent(ticketId)}`;
+}
+
+function formatWhatsAppPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length === 10) return '91' + digits;
+  if (digits.length > 10 && digits.startsWith('0')) return '91' + digits.slice(-10);
+  return digits;
+}
+
+function buildWhatsAppMessage(t, totals, type, lang) {
+  const trackUrl = getTicketTrackUrl(t.id);
+  const device = `${t.productType || ''} ${t.model || ''}`.trim();
+  const estAmt = formatINR(totals.estimatedTotal || totals.finalTotal || 0);
+  const finalAmt = formatINR(totals.finalTotal || totals.estimatedTotal || 0);
+  const dispText = t.dispatch?.mode
+    ? `${t.dispatch.mode}${t.dispatch.trackingNo ? ` (Ref: ${t.dispatch.trackingNo})` : ''}`
+    : 'Ready for pickup at Jyothi Infotech, Erode';
+
+  if (lang === 'ta') {
+    if (type === 'estimate') {
+      return [
+        `வணக்கம் ${t.customer.name},`,
+        `ஜோதி இன்ஃபோடெக் (Jyothi Infotech, ஈரோடு) சர்வீஸ் அப்டேட்:`,
+        `டிக்கெட் எண்: ${t.id}`,
+        `சாதனம்: ${device} (S/N: ${t.serialNumber})`,
+        `மதிப்பீட்டுத் தொகை: ${estAmt}${t.estimation?.notes ? `\nகுறிப்பு: ${t.estimation.notes}` : ''}`,
+        `சர்வீஸைத் தொடங்க தயவுசெய்து "OK" எனப் பதிலளிக்கவும்.`,
+        `நேரடி நிலை அறிய: ${trackUrl}`
+      ].join('\n');
+    }
+    if (type === 'ready') {
+      return [
+        `வணக்கம் ${t.customer.name},`,
+        `உங்கள் சாதனம் (${device}) சர்வீஸ் முடிந்து தயாராக உள்ளது!`,
+        `டிக்கெட் எண்: ${t.id}`,
+        `டெலிவரி / விவரம்: ${dispText}`,
+        `மொத்தத் தொகை: ${finalAmt}`,
+        `நேரடி நிலை அறிய: ${trackUrl}`,
+        `— Jyothi Infotech, Erode`
+      ].join('\n');
+    }
+    return [
+      `வணக்கம் ${t.customer.name},`,
+      `ஜோதி இன்ஃபோடெக் (Jyothi Infotech, ஈரோடு) சேவையைப் பயன்படுத்தியமைக்கு நன்றி!`,
+      `டிக்கெட் எண்: ${t.id} (${device})`,
+      `செலுத்திய தொகை: ${finalAmt}${t.payment?.method ? ` (${t.payment.method})` : ''}`,
+      `நிலை: Completed`,
+      `விவரம் காண: ${trackUrl}`
+    ].join('\n');
+  }
+
+  // English
+  if (type === 'estimate') {
+    return [
+      `Hello ${t.customer.name},`,
+      `Service Estimate from *Jyothi Infotech, Erode*:`,
+      `Ticket ID: *${t.id}*`,
+      `Device: ${device} (S/N: ${t.serialNumber})`,
+      `Estimated Amount: *${estAmt}*${t.estimation?.notes ? `\nNotes: ${t.estimation.notes}` : ''}`,
+      `Please reply *"OK"* to approve and start the service.`,
+      `Track live status: ${trackUrl}`
+    ].join('\n');
+  }
+  if (type === 'ready') {
+    return [
+      `Hello ${t.customer.name},`,
+      `Your device (*${device}*) service update from *Jyothi Infotech, Erode*:`,
+      `Ticket ID: *${t.id}*`,
+      `Dispatch / Pickup: ${dispText}`,
+      `Total Amount: *${finalAmt}*`,
+      `Track live status: ${trackUrl}`
+    ].join('\n');
+  }
+  return [
+    `Hello ${t.customer.name},`,
+    `Thank you for choosing *Jyothi Infotech, Erode*!`,
+    `Ticket ID: *${t.id}* (${device})`,
+    `Amount Paid: *${finalAmt}*${t.payment?.method ? ` via ${t.payment.method}` : ''}`,
+    `Status: Completed`,
+    `View receipt status: ${trackUrl}`
+  ].join('\n');
+}
+
+function openPrintableDocument(title, bodyHtml) {
+  const fullHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${esc(title)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 24px; background: #f8fafc; }
+    .sheet { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; }
+    .hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
+    .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; color: #0f172a; }
+    .brand p { margin: 3px 0 0; font-size: 11px; color: #475569; line-height: 1.45; max-width: 440px; }
+    .doc-badge { text-align: right; }
+    .doc-badge .tag { display: inline-block; background: #0f172a; color: #fff; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 6px; letter-spacing: 0.04em; text-transform: uppercase; }
+    .doc-badge .meta { margin-top: 6px; font-size: 11px; color: #334155; line-height: 1.5; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+    .box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.55; background: #f8fafc; }
+    .box h3 { margin: 0 0 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12px; }
+    th { background: #f1f5f9; color: #334155; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; text-align: left; padding: 8px 10px; border-bottom: 1px solid #cbd5e1; }
+    td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .totals { width: 320px; margin-left: auto; margin-top: 8px; font-size: 12px; }
+    .totals tr td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; }
+    .totals tr.grand td { font-size: 14px; font-weight: 800; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; background: #f8fafc; padding: 8px; }
+    .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+    .photos img { width: 100%; max-height: 170px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1; }
+    .terms { margin-top: 16px; padding: 10px 12px; border: 1px dashed #cbd5e1; border-radius: 8px; font-size: 10.5px; color: #475569; line-height: 1.5; }
+    .sigs { display: flex; justify-content: space-between; margin-top: 38px; padding-top: 10px; font-size: 11px; color: #334155; }
+    .sig-line { width: 210px; border-top: 1px solid #64748b; padding-top: 6px; text-align: center; }
+    .actions { max-width: 820px; margin: 0 auto 14px; display: flex; justify-content: flex-end; gap: 10px; }
+    .btn { background: #2563eb; color: #fff; border: none; padding: 9px 16px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-sec { background: #e2e8f0; color: #0f172a; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .sheet { border: none; border-radius: 0; padding: 0; max-width: 100%; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions no-print">
+    <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+    <button class="btn btn-sec" onclick="window.close()">Close</button>
+  </div>
+  <div class="sheet">${bodyHtml}</div>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank', 'width=900,height=780');
+  if (w) {
+    w.document.open();
+    w.document.write(fullHtml);
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 350);
+  } else {
+    // Fallback for mobile WebView where popups may be blocked
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    iframe.contentDocument.open();
+    iframe.contentDocument.write(fullHtml);
+    iframe.contentDocument.close();
+    setTimeout(() => {
+      try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch {}
+      setTimeout(() => iframe.remove(), 2000);
+    }, 350);
+  }
+}
+
+function printJobCardPdf(t) {
+  const createdStr = t.createdAtMs
+    ? new Date(t.createdAtMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })
+    : new Date().toLocaleDateString('en-IN');
+  const trackUrl = getTicketTrackUrl(t.id);
+  const body = `
+    <div class="hdr">
+      <div class="brand">
+        <h1>${esc(JI_COMPANY.name)}</h1>
+        <p>${esc(JI_COMPANY.address)}</p>
+        <p>Service &amp; Computer Repair Center · Erode</p>
+      </div>
+      <div class="doc-badge">
+        <span class="tag">Service Job Card</span>
+        <div class="meta">
+          <div><strong>Ticket ID:</strong> ${esc(t.id)}</div>
+          <div><strong>Intake Date:</strong> ${esc(createdStr)}</div>
+          <div><strong>Assigned:</strong> ${esc(t.assignedEngineerName || 'Pending Assignment')}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="box">
+        <h3>Customer Details</h3>
+        <div><strong>${esc(t.customer.name)}</strong></div>
+        <div>Phone: ${esc(t.customer.phone)}</div>
+        <div>Address: ${esc(t.customer.address || '-')}</div>
+      </div>
+      <div class="box">
+        <h3>Device &amp; Intake Details</h3>
+        <div><strong>Device:</strong> ${esc(t.productType)} ${esc(t.model)}</div>
+        <div><strong>Serial No:</strong> ${esc(t.serialNumber)}</div>
+        <div><strong>Current Stage:</strong> ${esc(stageInfo(t.status).label)}</div>
+      </div>
+    </div>
+
+    <div class="box" style="margin-bottom:14px;">
+      <h3>Reported Fault / Customer Complaint</h3>
+      <div>${esc(t.problem || '-')}</div>
+      ${t.estimation?.notes ? `<div style="margin-top:6px;color:#475569;"><strong>Estimate Notes:</strong> ${esc(t.estimation.notes)}</div>` : ''}
+    </div>
+
+    ${(t.photos?.product || t.photos?.serial) ? `
+      <div class="photos">
+        ${t.photos.product ? `<div><div style="font-size:10px;color:#64748b;margin-bottom:4px;">PRODUCT PHOTO AT INTAKE</div><img src="${esc(t.photos.product)}" /></div>` : ''}
+        ${t.photos.serial ? `<div><div style="font-size:10px;color:#64748b;margin-bottom:4px;">SERIAL NUMBER PHOTO</div><img src="${esc(t.photos.serial)}" /></div>` : ''}
+      </div>` : ''}
+
+    <div class="box" style="background:#eff6ff;border-color:#bfdbfe;">
+      <h3 style="color:#1d4ed8;">Track Live Service Status Online</h3>
+      <div style="font-size:12px;">Visit: <strong>${esc(trackUrl)}</strong> (enter Ticket ID <strong>${esc(t.id)}</strong> or your registered phone number)</div>
+    </div>
+
+    <div class="terms">
+      <strong>Terms &amp; Conditions:</strong>
+      1. Customers are requested to back up personal data before handing over devices; Jyothi Infotech is not responsible for data loss during diagnostics or repair.
+      2. Repair begins only after customer estimation approval.
+      3. Please collect repaired devices within 30 days of completion notice.
+      4. Bring this Job Card or Ticket ID during pickup.
+    </div>
+
+    <div class="sigs">
+      <div class="sig-line">Customer Signature</div>
+      <div class="sig-line">For ${esc(JI_COMPANY.name)}</div>
+    </div>
+  `;
+  openPrintableDocument(`Job-Card-${t.id}`, body);
+}
+
+function printInvoicePdf(t, totals, opts) {
+  const withGst = opts.mode === 'with_gst';
+  const gstBasis = opts.gstBasis || 'exclusive';
+  const customerGstin = (opts.customerGstin || '').trim().toUpperCase();
+  const invDate = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' });
+  const invNo = `${withGst ? 'JI-GST' : 'JI-BILL'}-${String(t.id).replace(/^JI-/i, '')}`;
+
+  const rows = [];
+  const serviceCharge = Number(t.estimation?.serviceCharge) || 0;
+  if (serviceCharge > 0) {
+    rows.push({ desc: `Service / Diagnostic Charges (${t.productType} ${t.model})`, hsn: '998713', qty: 1, rate: serviceCharge, amount: serviceCharge });
+  }
+  if (t.partsUsed && t.partsUsed.length) {
+    for (const p of t.partsUsed) {
+      const qty = Number(p.qty) || 1;
+      const rate = Number(p.unitPrice) || 0;
+      rows.push({ desc: `${p.name} (SKU: ${p.sku})`, hsn: '8473', qty, rate, amount: qty * rate });
+    }
+  } else if (Number(t.estimation?.estimatedParts) > 0) {
+    const ep = Number(t.estimation.estimatedParts);
+    rows.push({ desc: 'Estimated Spare Parts / Components', hsn: '8473', qty: 1, rate: ep, amount: ep });
+  }
+  if (!rows.length) {
+    rows.push({ desc: `General Service (${t.productType} ${t.model})`, hsn: '998713', qty: 1, rate: 0, amount: 0 });
+  }
+
+  const rawSubtotal = rows.reduce((s, r) => s + r.amount, 0);
+  const discount = Number(t.payment?.discount) || 0;
+  const netBeforeTax = Math.max(0, rawSubtotal - discount);
+
+  let taxableValue = netBeforeTax;
+  let cgst = 0;
+  let sgst = 0;
+  let grandTotal = netBeforeTax;
+
+  if (withGst) {
+    if (gstBasis === 'inclusive') {
+      taxableValue = netBeforeTax / 1.18;
+      const totalTax = netBeforeTax - taxableValue;
+      cgst = totalTax / 2;
+      sgst = totalTax / 2;
+      grandTotal = netBeforeTax;
+    } else {
+      taxableValue = netBeforeTax;
+      cgst = taxableValue * 0.09;
+      sgst = taxableValue * 0.09;
+      grandTotal = taxableValue + cgst + sgst;
+    }
+  }
+
+  const fmtAmt = n => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const body = `
+    <div class="hdr">
+      <div class="brand">
+        <h1>${esc(JI_COMPANY.name)}</h1>
+        <p>${esc(JI_COMPANY.address)}</p>
+        ${withGst ? `<p><strong>GSTIN:</strong> ${esc(JI_COMPANY.gstin)} &nbsp;|&nbsp; <strong>State:</strong> ${esc(JI_COMPANY.state)}</p>` : '<p>Computer, Laptop, Printer &amp; CCTV Service Center · Erode</p>'}
+      </div>
+      <div class="doc-badge">
+        <span class="tag">${withGst ? 'Tax Invoice (GST)' : 'Service Bill / Cash Memo'}</span>
+        <div class="meta">
+          <div><strong>Invoice No:</strong> ${esc(invNo)}</div>
+          <div><strong>Date:</strong> ${esc(invDate)}</div>
+          <div><strong>Ticket Ref:</strong> ${esc(t.id)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="box">
+        <h3>Billed To</h3>
+        <div><strong>${esc(t.customer.name)}</strong></div>
+        <div>Phone: ${esc(t.customer.phone)}</div>
+        <div>Address: ${esc(t.customer.address || '-')}</div>
+        ${withGst && customerGstin ? `<div><strong>Customer GSTIN:</strong> ${esc(customerGstin)}</div>` : ''}
+      </div>
+      <div class="box">
+        <h3>Device &amp; Payment Info</h3>
+        <div><strong>Device:</strong> ${esc(t.productType)} ${esc(t.model)}</div>
+        <div><strong>Serial No:</strong> ${esc(t.serialNumber)}</div>
+        <div><strong>Payment:</strong> ${t.payment?.received ? `Paid (${esc(t.payment.method || 'Verified')})` : 'Pending'}</div>
+        ${t.dispatch?.mode ? `<div><strong>Dispatch:</strong> ${esc(t.dispatch.mode)} ${t.dispatch.trackingNo ? `(${esc(t.dispatch.trackingNo)})` : ''}</div>` : ''}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:40px;">#</th>
+          <th>Description</th>
+          ${withGst ? '<th style="width:85px;">HSN/SAC</th>' : ''}
+          <th class="num" style="width:55px;">Qty</th>
+          <th class="num" style="width:105px;">Rate</th>
+          <th class="num" style="width:115px;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((r, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td>${esc(r.desc)}</td>
+            ${withGst ? `<td>${esc(r.hsn)}</td>` : ''}
+            <td class="num">${r.qty}</td>
+            <td class="num">${fmtAmt(r.rate)}</td>
+            <td class="num">${fmtAmt(r.amount)}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>
+
+    <table class="totals">
+      <tbody>
+        <tr><td>Subtotal</td><td class="num">${fmtAmt(rawSubtotal)}</td></tr>
+        ${discount > 0 ? `<tr><td>Discount</td><td class="num">-${fmtAmt(discount)}</td></tr>` : ''}
+        ${withGst ? `
+          <tr><td>Taxable Value${gstBasis === 'inclusive' ? ' (GST Incl.)' : ''}</td><td class="num">${fmtAmt(taxableValue)}</td></tr>
+          <tr><td>CGST @ 9%</td><td class="num">${fmtAmt(cgst)}</td></tr>
+          <tr><td>SGST @ 9%</td><td class="num">${fmtAmt(sgst)}</td></tr>
+        ` : ''}
+        <tr class="grand"><td>${withGst ? 'Grand Total (Incl. GST)' : 'Net Payable Total'}</td><td class="num">${fmtAmt(grandTotal)}</td></tr>
+      </tbody>
+    </table>
+
+    <div class="terms">
+      ${withGst
+        ? '<strong>Declaration:</strong> We declare that this Tax Invoice shows the actual price of the services/parts described and that all particulars are true and correct. Subject to Erode jurisdiction.'
+        : '<strong>Note:</strong> This is a Non-GST Service Bill / Cash Memo issued at customer/billing preference. Subject to Erode jurisdiction.'}
+    </div>
+
+    <div class="sigs">
+      <div class="sig-line">Customer Signature</div>
+      <div class="sig-line">Authorized Signatory · ${esc(JI_COMPANY.name)}</div>
+    </div>
+  `;
+  openPrintableDocument(`${withGst ? 'Tax-Invoice' : 'Service-Bill'}-${t.id}`, body);
+}
+
 // --- TICKET DETAIL DRAWER ---
 function openTicketDetail(id) {
   const t = state.tickets.find(x => x.id === id);
@@ -483,6 +861,55 @@ function renderTicketDetail(t) {
           <button type="submit" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Verify Payment &amp; Complete</button>
         </form>` : `<div class="text-xs bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl">Only the assigned engineer (<strong>${esc(t.assignedEngineerName || 'Unassigned')}</strong>) can verify payment and close this ticket.</div>`) : '<p class="text-xs text-slate-400">Available once dispatched.</p>')}
     </div>
+
+    <!-- Step 5: 1-Tap Customer WhatsApp Updates & Live Track Link -->
+    <div class="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-xs font-extrabold uppercase tracking-wide text-emerald-900">5. Customer WhatsApp Updates &amp; Live Track Link</h3>
+          <p class="text-[11px] text-emerald-700">1-tap pre-filled WhatsApp alerts + public tracking link (no login needed for customer)</p>
+        </div>
+        <div class="inline-flex rounded-xl bg-white border border-emerald-200 p-0.5 text-[11px] font-bold">
+          <button type="button" data-wa-lang="en" class="wa-lang-btn px-2.5 py-1 rounded-lg bg-emerald-600 text-white">English</button>
+          <button type="button" data-wa-lang="ta" class="wa-lang-btn px-2.5 py-1 rounded-lg text-slate-600 hover:bg-slate-50">தமிழ்</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <button type="button" data-wa-type="estimate" class="wa-send-btn py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">WhatsApp: Estimate (Request OK)</button>
+        <button type="button" data-wa-type="ready" class="wa-send-btn py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">WhatsApp: Ready / Dispatched</button>
+        <button type="button" data-wa-type="completed" class="wa-send-btn py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold">WhatsApp: Paid &amp; Thank You</button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-200/70">
+        <span class="text-[11px] font-mono text-emerald-900 truncate max-w-full sm:max-w-[65%]">${esc(getTicketTrackUrl(t.id))}</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btnCopyTrackUrl" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-800 text-[11px] font-bold">Copy Track Link</button>
+          <a href="${esc(getTicketTrackUrl(t.id))}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">Preview Page</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 6: Digital Service Job Card & Invoice PDF (With GST / Without GST) -->
+    <div class="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+      <div>
+        <h3 class="text-xs font-extrabold uppercase tracking-wide text-indigo-950">6. Digital Job Card &amp; Invoice PDF (With / Without GST)</h3>
+        <p class="text-[11px] text-indigo-700">Admin or Staff can choose <strong>With GST (18%)</strong> or <strong>Without GST</strong> before generating the PDF.</p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <select id="invGstMode" class="px-3 py-2 text-xs font-semibold border border-indigo-200 rounded-xl bg-white text-slate-800">
+          <option value="with_gst">With GST (18% Tax Invoice: 9% CGST + 9% SGST)</option>
+          <option value="without_gst">Without GST (Non-GST Service Bill / Cash Memo)</option>
+        </select>
+        <select id="invGstBasis" class="px-3 py-2 text-xs border border-indigo-200 rounded-xl bg-white text-slate-700">
+          <option value="exclusive">Add 18% GST on top of subtotal</option>
+          <option value="inclusive">Subtotal already includes 18% GST</option>
+        </select>
+        <input type="text" id="invCustomerGstin" placeholder="Customer GSTIN (Optional)" class="px-3 py-2 text-xs font-mono uppercase border border-indigo-200 rounded-xl bg-white" />
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button type="button" id="btnPrintJobCard" class="py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold">Print / Save PDF Job Card</button>
+        <button type="button" id="btnPrintInvoice" class="py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Print / Save PDF Invoice</button>
+      </div>
+    </div>
   `;
 
   // Bind detail form handlers
@@ -578,6 +1005,67 @@ function renderTicketDetail(t) {
       showToast('Payment verified & ticket completed!', 'success');
       loadAllData();
     } catch (err) { showToast(err.message, 'error'); }
+  });
+
+  // Bind WhatsApp language toggle & 1-tap send buttons
+  let waLang = 'en';
+  document.querySelectorAll('.wa-lang-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      waLang = btn.dataset.waLang || 'en';
+      document.querySelectorAll('.wa-lang-btn').forEach(b => {
+        const active = b.dataset.waLang === waLang;
+        b.className = active
+          ? 'wa-lang-btn px-2.5 py-1 rounded-lg bg-emerald-600 text-white'
+          : 'wa-lang-btn px-2.5 py-1 rounded-lg text-slate-600 hover:bg-slate-50';
+      });
+    });
+  });
+
+  document.querySelectorAll('.wa-send-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const phone = formatWhatsAppPhone(t.customer.phone);
+      if (!phone || phone.length < 10) {
+        showToast('Customer phone number is missing or invalid.', 'error');
+        return;
+      }
+      const msg = buildWhatsAppMessage(t, totals, btn.dataset.waType, waLang);
+      const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+      window.open(waUrl, '_blank', 'noopener');
+    });
+  });
+
+  document.getElementById('btnCopyTrackUrl')?.addEventListener('click', async () => {
+    const url = getTicketTrackUrl(t.id);
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Live track link copied! Ready to share with customer.', 'success');
+    } catch {
+      prompt('Copy this live tracking link:', url);
+    }
+  });
+
+  // Bind GST / Non-GST Invoice toggle & PDF buttons
+  const gstModeEl = document.getElementById('invGstMode');
+  const gstBasisEl = document.getElementById('invGstBasis');
+  const gstinEl = document.getElementById('invCustomerGstin');
+  const syncGstFields = () => {
+    const withGst = gstModeEl?.value === 'with_gst';
+    if (gstBasisEl) gstBasisEl.classList.toggle('hidden', !withGst);
+    if (gstinEl) gstinEl.classList.toggle('hidden', !withGst);
+  };
+  gstModeEl?.addEventListener('change', syncGstFields);
+  syncGstFields();
+
+  document.getElementById('btnPrintJobCard')?.addEventListener('click', () => {
+    printJobCardPdf(t);
+  });
+
+  document.getElementById('btnPrintInvoice')?.addEventListener('click', () => {
+    printInvoicePdf(t, totals, {
+      mode: gstModeEl?.value || 'with_gst',
+      gstBasis: gstBasisEl?.value || 'exclusive',
+      customerGstin: gstinEl?.value || ''
+    });
   });
 }
 
