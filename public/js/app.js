@@ -967,6 +967,15 @@ function renderTicketDetail(t) {
         <button type="button" id="btnPrintInvoice" class="py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Print / Save PDF Invoice</button>
       </div>
     </div>
+
+    ${can('deleteTickets') ? `
+    <div class="p-4 rounded-2xl border border-rose-200 bg-rose-50/60 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-extrabold uppercase tracking-wide text-rose-800">Danger Zone</div>
+        <p class="text-[11px] text-rose-700">Permanently delete ticket <strong>${esc(t.id)}</strong> from Cloudflare D1.</p>
+      </div>
+      <button type="button" id="btnDeleteTicket" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Delete Ticket</button>
+    </div>` : ''}
   `;
 
   // Bind detail form handlers
@@ -1123,6 +1132,17 @@ function renderTicketDetail(t) {
       gstBasis: gstBasisEl?.value || 'exclusive',
       customerGstin: gstinEl?.value || ''
     });
+  });
+
+  document.getElementById('btnDeleteTicket')?.addEventListener('click', async () => {
+    if (!confirm(`Permanently delete ticket ${t.id} (${t.customer.name})? This cannot be undone.`)) return;
+    try {
+      await apiFetch(`/api/tickets?id=${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+      document.getElementById('ticketDetailModal').classList.add('hidden');
+      openTicketId = null;
+      showToast(`Ticket ${t.id} deleted.`, 'info');
+      loadAllData();
+    } catch (err) { showToast(err.message, 'error'); }
   });
 }
 
