@@ -1,8 +1,9 @@
-import { requireStaff, isExecRole, jsonResponse, makeId, insertNotification } from './_auth.js';
+import { requireStaff, hasPermission, jsonResponse, makeId, insertNotification } from './_auth.js';
 
 export async function onRequestPost({ request, env }) {
   const ctx = await requireStaff(request, env);
   if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
+  if (!hasPermission(ctx, 'manageInventory')) return jsonResponse({ error: 'You do not have permission to manage inventory.' }, 403);
 
   const b = await request.json().catch(() => ({}));
   const name = (b.name || '').trim();
@@ -27,6 +28,7 @@ export async function onRequestPost({ request, env }) {
 export async function onRequestPut({ request, env }) {
   const ctx = await requireStaff(request, env);
   if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
+  if (!hasPermission(ctx, 'manageInventory')) return jsonResponse({ error: 'You do not have permission to update inventory.' }, 403);
 
   const b = await request.json().catch(() => ({}));
   const id = (b.id || '').trim();
@@ -66,8 +68,8 @@ export async function onRequestPut({ request, env }) {
 export async function onRequestDelete({ request, env }) {
   const ctx = await requireStaff(request, env);
   if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
-  if (!isExecRole(ctx.profile)) {
-    return jsonResponse({ error: 'Only CEO or Admin can delete inventory items.' }, 403);
+  if (!hasPermission(ctx, 'manageInventory')) {
+    return jsonResponse({ error: 'You do not have permission to delete inventory items.' }, 403);
   }
 
   const url = new URL(request.url);

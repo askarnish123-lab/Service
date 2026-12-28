@@ -1,5 +1,6 @@
 import * as bootstrap from './functions/api/bootstrap.js';
 import * as staff from './functions/api/staff.js';
+import * as permissions from './functions/api/permissions.js';
 import * as tickets from './functions/api/tickets.js';
 import * as inventory from './functions/api/inventory.js';
 import * as notifications from './functions/api/notifications.js';
@@ -12,6 +13,7 @@ import * as photos from './functions/api/photos/[key].js';
 const ROUTES = {
   '/api/bootstrap': bootstrap,
   '/api/staff': staff,
+  '/api/permissions': permissions,
   '/api/tickets': tickets,
   '/api/inventory': inventory,
   '/api/notifications': notifications,

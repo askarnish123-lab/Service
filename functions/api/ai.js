@@ -1,6 +1,6 @@
 import {
   requireStaff,
-  isExecRole,
+  hasPermission,
   jsonResponse,
   getISTDateKey,
   makeId,
@@ -25,7 +25,7 @@ function formatINR(n) {
 
 function answerLocally(prompt, { profile, tickets, inventory }) {
   const q = prompt.toLowerCase();
-  const exec = isExecRole(profile);
+  const exec = Boolean(profile?.canViewRevenue || profile?.role === 'Developer' || profile?.role === 'CEO' || profile?.role === 'Admin');
 
   const idMatch = prompt.match(/JI-\d{4}-\d+/i);
   if (idMatch) {
@@ -96,7 +96,7 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  const exec = isExecRole(ctx.profile);
+  const exec = hasPermission(ctx, 'viewRevenue');
   const visibleTickets = exec
     ? tickets
     : tickets.filter(t => t.assignedEngineerId === ctx.profile.uid || !t.assignedEngineerId);

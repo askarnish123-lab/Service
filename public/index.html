@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/assets/tailwind.min.css?v=1" />
+  <link rel="stylesheet" href="/assets/tailwind.min.css?v=2" />
   <script src="/assets/vendor/lucide.min.js?v=1"></script>
   <script src="/assets/vendor/chart.umd.min.js?v=1"></script>
   <style>
@@ -252,12 +252,13 @@
         </div>
       </section>
 
-      <!-- TEAM / STAFF -->
-      <section id="view-staff" class="hidden space-y-4 animate-fade-in">
-        <div class="flex items-center justify-between">
+      <!-- TEAM / STAFF & DEVELOPER ACCESS CONTROL -->
+      <section id="view-staff" class="hidden space-y-5 animate-fade-in">
+        <div id="devControlContainer" class="hidden"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-base font-bold text-slate-900">Jyothi Infotech Team</h2>
-            <p class="text-xs text-slate-500">CEO, Admin, Service Engineers &amp; Front Desk</p>
+            <h2 class="text-base font-bold text-slate-900">Jyothi Infotech Team &amp; Permissions</h2>
+            <p class="text-xs text-slate-500">Developer (Root Control) &rarr; CEO &rarr; Admin, Service Engineers &amp; Front Desk</p>
           </div>
           <button id="btnOpenAddStaff" class="hidden inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl">
             <i data-lucide="user-plus" class="w-4 h-4"></i> Create Staff Login

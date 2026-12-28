@@ -1,4 +1,4 @@
-import { requireStaff, isExecRole, jsonResponse, insertNotification } from './_auth.js';
+import { requireStaff, hasPermission, jsonResponse, insertNotification } from './_auth.js';
 
 export async function onRequestGet({ request, env }) {
   const ctx = await requireStaff(request, env);
@@ -28,8 +28,8 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost({ request, env }) {
   const ctx = await requireStaff(request, env);
   if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
-  if (!isExecRole(ctx.profile)) {
-    return jsonResponse({ error: 'Only CEO or Admin can send broadcast notifications.' }, 403);
+  if (!hasPermission(ctx, 'sendBroadcasts')) {
+    return jsonResponse({ error: 'You do not have permission to send broadcast notifications.' }, 403);
   }
 
   const b = await request.json().catch(() => ({}));

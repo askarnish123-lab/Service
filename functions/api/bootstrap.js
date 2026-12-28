@@ -1,4 +1,4 @@
-import { requireStaff, jsonResponse, parseTicketRow } from './_auth.js';
+import { requireStaff, isDeveloperProfile, isDeveloperEmail, hasPermission, resolvePermissions, jsonResponse, parseTicketRow } from './_auth.js';
 
 export async function onRequestGet({ request, env }) {
   const ctx = await requireStaff(request, env, { allowUnregistered: true });
@@ -7,7 +7,8 @@ export async function onRequestGet({ request, env }) {
   if (!ctx.profile) {
     return jsonResponse({
       needsProfile: true,
-      authUser: ctx.authUser
+      authUser: ctx.authUser,
+      isDeveloperEmail: isDeveloperEmail(ctx.authUser.email)
     });
   }
 
@@ -23,6 +24,9 @@ export async function onRequestGet({ request, env }) {
     ).bind(ctx.profile.uid).all()
   ]);
 
+  const isDev = isDeveloperProfile(ctx.profile, ctx.authUser);
+  const canSeeAccessConfig = isDev || hasPermission(ctx, 'manageUserPermissions');
+
   return jsonResponse({
     needsProfile: false,
     profile: {
@@ -32,8 +36,11 @@ export async function onRequestGet({ request, env }) {
       email: ctx.profile.email,
       phone: ctx.profile.phone,
       role: ctx.profile.role,
+      isDeveloper: isDev,
       specialization: ctx.profile.specialization
     },
+    permissions: ctx.permissions,
+    accessConfig: canSeeAccessConfig ? ctx.accessConfig : null,
     tickets: (ticketsRes.results || []).map(parseTicketRow),
     inventory: (invRes.results || []).map(r => ({
       id: r.id,
@@ -56,16 +63,22 @@ export async function onRequestGet({ request, env }) {
       usedByName: r.used_by_name,
       createdAtMs: r.created_at_ms
     })),
-    staff: (staffRes.results || []).map(r => ({
-      id: r.uid,
-      uid: r.uid,
-      name: r.name,
-      email: r.email,
-      phone: r.phone,
-      role: r.role,
-      specialization: r.specialization,
-      createdAtMs: r.created_at_ms
-    })),
+    staff: (staffRes.results || []).map(r => {
+      const normalizedRole = isDeveloperEmail(r.email) ? 'Developer' : r.role;
+      const eff = resolvePermissions({ ...r, role: normalizedRole }, ctx.accessConfig);
+      return {
+        id: r.uid,
+        uid: r.uid,
+        name: r.name,
+        email: r.email,
+        phone: r.phone,
+        role: normalizedRole,
+        isDeveloper: isDeveloperEmail(r.email) || normalizedRole === 'Developer',
+        specialization: r.specialization,
+        effectivePermissions: eff,
+        createdAtMs: r.created_at_ms
+      };
+    }),
     notifications: (notifRes.results || []).map(r => ({
       id: r.id,
       title: r.title,

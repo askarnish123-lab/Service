@@ -1,11 +1,11 @@
-import { requireStaff, isExecRole, jsonResponse, getISTDateKey } from './_auth.js';
+import { requireStaff, hasPermission, jsonResponse, getISTDateKey } from './_auth.js';
 
 export async function onRequestGet({ request, env }) {
   try {
     const ctx = await requireStaff(request, env);
     if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
-    if (!isExecRole(ctx.profile)) {
-      return jsonResponse({ error: 'Only CEO or Admin can access Cloud Storage & AI Monitor.' }, 403);
+    if (!hasPermission(ctx, 'manageCloudAi')) {
+      return jsonResponse({ error: 'You do not have permission to access Cloud Storage & AI Monitor.' }, 403);
     }
 
     const now = Date.now();
@@ -60,7 +60,7 @@ export async function onRequestGet({ request, env }) {
       (Number(sizeRow?.inv_bytes) || 0) +
       (Number(sizeRow?.notif_bytes) || 0) +
       (Number(sizeRow?.ai_bytes) || 0) +
-      4096;
+      4096; // base SQLite schema overhead
 
     const envKeyConfigured = Boolean(env.GEMINI_API_KEY && env.GEMINI_API_KEY.trim());
     const dbKeyConfigured = Boolean(keyRow?.value && keyRow.value.trim());
@@ -88,9 +88,9 @@ export async function onRequestGet({ request, env }) {
       },
       storage: {
         d1Bytes,
-        d1LimitMB: 5120,
+        d1LimitMB: 5120, // 5 GB Cloudflare D1 Free Tier
         r2Bound: Boolean(env.PHOTOS),
-        r2LimitGB: 10,
+        r2LimitGB: 10, // 10 GB Cloudflare R2 Free Tier
         d1PhotoBytes: photoBytes,
         counts: countsRow || {},
         heavyTickets: (heavyTicketsRes.results || []).map(r => ({
@@ -111,8 +111,8 @@ export async function onRequestPost({ request, env }) {
   try {
     const ctx = await requireStaff(request, env);
     if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
-    if (!isExecRole(ctx.profile)) {
-      return jsonResponse({ error: 'Only CEO or Admin can modify Cloud & AI settings.' }, 403);
+    if (!hasPermission(ctx, 'manageCloudAi')) {
+      return jsonResponse({ error: 'You do not have permission to modify Cloud & AI settings.' }, 403);
     }
 
     const b = await request.json().catch(() => ({}));

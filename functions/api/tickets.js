@@ -1,6 +1,6 @@
 import {
   requireStaff,
-  isExecRole,
+  hasPermission,
   jsonResponse,
   makeId,
   insertNotification,
@@ -272,8 +272,8 @@ export async function onRequestPut({ request, env }) {
 export async function onRequestDelete({ request, env }) {
   const ctx = await requireStaff(request, env);
   if (ctx.error) return jsonResponse({ error: ctx.error }, ctx.status);
-  if (!isExecRole(ctx.profile)) {
-    return jsonResponse({ error: 'Only CEO or Admin can delete tickets.' }, 403);
+  if (!hasPermission(ctx, 'deleteTickets')) {
+    return jsonResponse({ error: 'You do not have permission to delete tickets.' }, 403);
   }
 
   const url = new URL(request.url);

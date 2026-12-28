@@ -52,7 +52,36 @@ function formatBytes(b) {
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
   return `${(b / (1024 * 1024)).toFixed(2)} MB`;
 }
-function isExec() { return Boolean(state.profile && (state.profile.role === 'CEO' || state.profile.role === 'Admin')); }
+const PERM_DEFS = [
+  { key: 'tabDashboard', label: 'Tab: Dashboard', short: 'Dashboard' },
+  { key: 'tabTickets', label: 'Tab: Tickets', short: 'Tickets' },
+  { key: 'tabInventory', label: 'Tab: Inventory', short: 'Inventory Tab' },
+  { key: 'tabTeam', label: 'Tab: Team', short: 'Team Tab' },
+  { key: 'manageCloudAi', label: 'Tab: Cloud & AI (Gemini Key & Cleanup)', short: 'Cloud & AI' },
+  { key: 'addUsers', label: 'Action: Add / Create Staff Users', short: 'Add Users' },
+  { key: 'manageUserPermissions', label: 'Action: Edit User Roles & Permissions / Remove Staff', short: 'User Perms' },
+  { key: 'viewRevenue', label: 'Action: View Revenue & Executive Analytics', short: 'Revenue' },
+  { key: 'manageInventory', label: 'Action: Add / Edit Spare Parts Stock', short: 'Edit Stock' },
+  { key: 'deleteTickets', label: 'Action: Delete Service Tickets', short: 'Delete Tickets' },
+  { key: 'sendBroadcasts', label: 'Action: Send Broadcast Staff Alerts', short: 'Broadcasts' }
+];
+const VIEW_PERM_MAP = {
+  dashboard: 'tabDashboard',
+  tickets: 'tabTickets',
+  inventory: 'tabInventory',
+  staff: 'tabTeam',
+  monitor: 'manageCloudAi'
+};
+function canViewTab(view) { return can(VIEW_PERM_MAP[view] || 'tabDashboard'); }
+function firstAllowedView() {
+  for (const v of ['dashboard', 'tickets', 'inventory', 'staff', 'monitor']) {
+    if (canViewTab(v)) return v;
+  }
+  return 'tickets';
+}
+function isDev() { return Boolean(state.profile && (state.profile.isDeveloper || state.profile.role === 'Developer' || String(state.profile.email || '').toLowerCase() === 'jyothiinfotech2@gmail.com')); }
+function can(perm) { return Boolean(isDev() || state.permissions?.[perm]); }
+function isExec() { return Boolean(isDev() || (state.profile && (state.profile.role === 'CEO' || state.profile.role === 'Admin'))); }
 function stageInfo(id) { return STAGES.find(s => s.id === id) || STAGES[0]; }
 function refreshIcons() { if (window.lucide) window.lucide.createIcons(); }
 
@@ -132,6 +161,8 @@ async function loadAllData({ silent = false } = {}) {
     }
     const prevLatest = state.notifications[0]?.createdAtMs || lastSeenNotifMs;
     state.profile = data.profile;
+    state.permissions = data.permissions || {};
+    state.accessConfig = data.accessConfig || null;
     state.tickets = data.tickets || [];
     state.inventory = data.inventory || [];
     state.usageLogs = data.usageLogs || [];
@@ -158,7 +189,7 @@ async function loadAllData({ silent = false } = {}) {
 }
 
 async function loadMonitorData() {
-  if (!isExec()) return;
+  if (!can('manageCloudAi')) return;
   try {
     state.monitor = await apiFetch('/api/monitor');
     if (currentView === 'monitor') renderMonitorView();
@@ -171,7 +202,7 @@ function startPolling() {
   stopPolling();
   pollTimer = setInterval(() => loadAllData({ silent: true }), 10000);
   monitorTimer = setInterval(() => {
-    if (currentView === 'monitor' && isExec()) loadMonitorData();
+    if (currentView === 'monitor' && can('manageCloudAi')) loadMonitorData();
   }, 5000);
 }
 function stopPolling() {
@@ -186,16 +217,48 @@ function renderHeader() {
   const u = state.profile;
   if (!u) return;
   document.getElementById('headerUserName').textContent = u.name;
-  document.getElementById('headerUserRole').textContent = u.role;
-  const exec = isExec();
-  document.getElementById('btnDesktopMonitor').classList.toggle('hidden', !exec);
-  document.getElementById('btnMobileMonitor').classList.toggle('hidden', !exec);
-  document.getElementById('btnOpenAddStaff').classList.toggle('hidden', !exec);
-  document.getElementById('ceoSendNotifBox').classList.toggle('hidden', !exec);
+  const roleEl = document.getElementById('headerUserRole');
+  roleEl.textContent = isDev() ? 'Developer' : u.role;
+  roleEl.className = isDev()
+    ? 'text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-600 text-white'
+    : (u.role === 'CEO'
+      ? 'text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500 text-slate-950'
+      : 'text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-blue-600/30 text-blue-200');
+
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    const v = btn.dataset.nav;
+    if (VIEW_PERM_MAP[v]) btn.classList.toggle('hidden', !canViewTab(v));
+  });
+  document.getElementById('btnDesktopMonitor').classList.toggle('hidden', !can('manageCloudAi'));
+  document.getElementById('btnMobileMonitor').classList.toggle('hidden', !can('manageCloudAi'));
+  if (!canViewTab(currentView)) {
+    const fallback = firstAllowedView();
+    if (fallback !== currentView) {
+      currentView = fallback;
+      ['dashboard', 'tickets', 'inventory', 'staff', 'monitor'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== currentView);
+      });
+    }
+  }
+  document.getElementById('btnOpenAddStaff').classList.toggle('hidden', !can('addUsers'));
+  document.getElementById('ceoSendNotifBox').classList.toggle('hidden', !can('sendBroadcasts'));
+  document.getElementById('btnOpenAddInv')?.classList.toggle('hidden', !can('manageInventory'));
+
+  // Restrict CEO role option in Create Staff modal to Developer only
+  const staffRoleSel = document.getElementById('staffRole');
+  if (staffRoleSel) {
+    const ceoOpt = staffRoleSel.querySelector('option[value="CEO"]');
+    if (ceoOpt) {
+      ceoOpt.disabled = !isDev();
+      ceoOpt.hidden = !isDev();
+    }
+  }
 
   const banner = document.getElementById('roleBannerText');
-  if (exec) {
-    banner.innerHTML = `<span class="font-semibold text-blue-800">${esc(u.name)} (${esc(u.role)})</span><span class="hidden sm:inline text-blue-700/80">— Full Cloudflare D1 visibility across tickets, inventory, alerts &amp; Cloud/AI monitor.</span>`;
+  if (isDev()) {
+    banner.innerHTML = `<span class="font-semibold text-purple-800">${esc(u.name)} (Developer · Root Control)</span><span class="hidden sm:inline text-purple-700/80">— Ultimate full control over CEO settings, user permissions, Cloudflare D1 &amp; AI.</span>`;
+  } else if (isExec()) {
+    banner.innerHTML = `<span class="font-semibold text-blue-800">${esc(u.name)} (${esc(u.role)})</span><span class="hidden sm:inline text-blue-700/80">— Executive access (permissions managed by Developer).</span>`;
   } else {
     const myJobs = state.tickets.filter(t => t.assignedEngineerId === u.uid && !['completed', 'declined'].includes(t.status)).length;
     banner.innerHTML = `<span class="font-semibold text-blue-800">${esc(u.name)} (${esc(u.role)})</span><span class="text-blue-700/80">— ${myJobs} active assigned job${myJobs === 1 ? '' : 's'}.</span>`;
@@ -209,6 +272,10 @@ function renderHeader() {
 }
 
 function switchView(view) {
+  if (!canViewTab(view)) {
+    showToast('Access to this section is disabled by Developer/Admin permissions.', 'error');
+    view = firstAllowedView();
+  }
   currentView = view;
   ['dashboard', 'tickets', 'inventory', 'staff', 'monitor'].forEach(v => {
     document.getElementById(`view-${v}`).classList.toggle('hidden', v !== view);
@@ -259,7 +326,7 @@ function renderDashboard() {
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
       <div class="text-xs font-semibold text-slate-500">Revenue Collected</div>
-      <div class="text-2xl font-extrabold text-emerald-600 mt-1">${isExec() ? formatINR(rev) : 'Restricted'}</div>
+      <div class="text-2xl font-extrabold text-emerald-600 mt-1">${can('viewRevenue') ? formatINR(rev) : 'Restricted'}</div>
       <div class="text-[11px] text-slate-400 mt-1">Verified by engineers</div>
     </div>
     <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
@@ -1106,18 +1173,173 @@ function renderInventoryView() {
     : '<p class="text-xs text-slate-400">No spare parts used yet.</p>';
 }
 
-// --- TEAM VIEW ---
+// --- TEAM VIEW & DEVELOPER MASTER ACCESS CONTROL ---
 function renderStaffView() {
-  document.getElementById('staffGrid').innerHTML = state.staff.map(s => `
-    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
-      <div class="flex items-center justify-between">
-        <div class="text-sm font-bold text-slate-900">${esc(s.name)}</div>
-        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">${esc(s.role)}</span>
+  const devBox = document.getElementById('devControlContainer');
+  if (devBox) {
+    if (isDev() && state.accessConfig) {
+      const ceoP = state.accessConfig.ceoPermissions || {};
+      devBox.classList.remove('hidden');
+      devBox.innerHTML = `
+        <div class="bg-gradient-to-br from-purple-950 via-slate-900 to-indigo-950 text-white rounded-2xl border border-purple-700/60 p-5 shadow-lg space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-500 text-white">Developer Root Control</span>
+                <span class="text-[11px] font-mono text-purple-200">jyothiinfotech2@gmail.com</span>
+              </div>
+              <h3 class="text-base font-extrabold mt-1.5">CEO Permissions &amp; Access Settings</h3>
+              <p class="text-xs text-slate-300 mt-0.5">Control exactly which capabilities are granted to the <strong>CEO</strong> role. Changes apply live across web &amp; Android app.</p>
+            </div>
+          </div>
+          <form id="formCeoPerms" class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              ${PERM_DEFS.map(p => `
+                <label class="flex items-start gap-2.5 p-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 cursor-pointer">
+                  <input type="checkbox" name="ceo_${p.key}" ${ceoP[p.key] ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded accent-purple-500" />
+                  <span class="text-xs font-medium text-slate-100 leading-snug">${esc(p.label)}</span>
+                </label>
+              `).join('')}
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow">Save CEO Permissions</button>
+            </div>
+          </form>
+        </div>
+      `;
+
+      document.getElementById('formCeoPerms')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const ceoPermissions = {};
+        for (const p of PERM_DEFS) ceoPermissions[p.key] = fd.get(`ceo_${p.key}`) === 'on';
+        try {
+          await apiFetch('/api/permissions', {
+            method: 'PUT',
+            body: JSON.stringify({ action: 'update_ceo_permissions', ceoPermissions })
+          });
+          showToast('CEO permissions updated live!', 'success');
+          loadAllData();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    } else {
+      devBox.classList.add('hidden');
+      devBox.innerHTML = '';
+    }
+  }
+
+  const canManagePerms = isDev() || can('manageUserPermissions');
+  document.getElementById('staffGrid').innerHTML = state.staff.map(s => {
+    const targetIsDev = Boolean(s.isDeveloper || s.role === 'Developer' || String(s.email || '').toLowerCase() === 'jyothiinfotech2@gmail.com');
+    const targetIsCeo = s.role === 'CEO';
+    const canEditTarget = canManagePerms && !targetIsDev && (isDev() || !targetIsCeo);
+    const eff = s.effectivePermissions || {};
+    const roleBadgeCls = targetIsDev
+      ? 'bg-purple-100 text-purple-800 border border-purple-200'
+      : (targetIsCeo ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-blue-50 text-blue-700');
+
+    const activePills = targetIsDev
+      ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">Ultimate Full Control</span>'
+      : PERM_DEFS.filter(p => eff[p.key]).map(p => `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">${esc(p.short)}</span>`).join('') || '<span class="text-[10px] text-slate-400">Standard ticket workflow only</span>';
+
+    return `
+      <div class="bg-white rounded-2xl border ${targetIsDev ? 'border-purple-300' : 'border-slate-200'} p-4 shadow-sm space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="text-sm font-bold text-slate-900">${esc(s.name)}</div>
+            <div class="text-xs text-slate-500">${esc(s.email)}</div>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${roleBadgeCls}">${targetIsDev ? 'Developer' : esc(s.role)}</span>
+        </div>
+        <div class="text-xs text-slate-500">${esc(s.phone || '-')} · ${esc(s.specialization || 'Service Team')}</div>
+        <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-100">${activePills}</div>
+        ${canEditTarget ? `
+          <div class="pt-1">
+            <button type="button" data-toggle-perm="${esc(s.uid)}" class="text-xs font-bold text-indigo-700 hover:text-indigo-900">Manage Role &amp; Permissions &darr;</button>
+            <form data-user-perm-form="${esc(s.uid)}" class="hidden mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Role</label>
+                <select name="role" class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
+                  ${isDev() ? `<option value="CEO" ${s.role === 'CEO' ? 'selected' : ''}>CEO</option>` : ''}
+                  <option value="Admin" ${s.role === 'Admin' ? 'selected' : ''}>Admin</option>
+                  <option value="Engineer" ${s.role === 'Engineer' ? 'selected' : ''}>Service Engineer</option>
+                  <option value="Front Desk" ${s.role === 'Front Desk' ? 'selected' : ''}>Front Desk</option>
+                </select>
+              </div>
+              <div class="space-y-1.5">
+                <div class="text-[11px] font-semibold text-slate-600">User Permissions</div>
+                ${PERM_DEFS.map(p => `
+                  <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="perm_${p.key}" ${eff[p.key] ? 'checked' : ''} class="w-3.5 h-3.5 rounded accent-indigo-600" />
+                    <span>${esc(p.short)}</span>
+                  </label>
+                `).join('')}
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <button type="submit" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold">Save</button>
+                <button type="button" data-reset-perm="${esc(s.uid)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold">Reset Default</button>
+                <button type="button" data-delete-staff="${esc(s.uid)}" data-delete-name="${esc(s.name)}" class="ml-auto px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold">Remove</button>
+              </div>
+            </form>
+          </div>` : ''}
       </div>
-      <div class="text-xs text-slate-500">${esc(s.email)}</div>
-      <div class="text-xs text-slate-500">${esc(s.phone || '-')} · ${esc(s.specialization || 'Service Team')}</div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
+
+  // Bind per-user permission panels
+  document.querySelectorAll('[data-toggle-perm]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.togglePerm;
+      const form = document.querySelector(`[data-user-perm-form="${uid}"]`);
+      if (form) form.classList.toggle('hidden');
+    });
+  });
+
+  document.querySelectorAll('[data-user-perm-form]').forEach(form => {
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const uid = form.dataset.userPermForm;
+      const fd = new FormData(form);
+      const role = fd.get('role');
+      const overrides = {};
+      for (const p of PERM_DEFS) overrides[p.key] = fd.get(`perm_${p.key}`) === 'on';
+      try {
+        await apiFetch('/api/permissions', {
+          method: 'PUT',
+          body: JSON.stringify({ action: 'update_user_permissions', uid, role, overrides })
+        });
+        showToast('User role & permissions saved!', 'success');
+        loadAllData();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  });
+
+  document.querySelectorAll('[data-reset-perm]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.resetPerm;
+      try {
+        await apiFetch('/api/permissions', {
+          method: 'PUT',
+          body: JSON.stringify({ action: 'update_user_permissions', uid, resetOverrides: true })
+        });
+        showToast('User permissions reset to role default.', 'info');
+        loadAllData();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  });
+
+  document.querySelectorAll('[data-delete-staff]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.deleteStaff;
+      const name = btn.dataset.deleteName || 'this user';
+      if (!confirm(`Remove ${name} from Jyothi Infotech staff?`)) return;
+      try {
+        await apiFetch(`/api/staff?uid=${encodeURIComponent(uid)}`, { method: 'DELETE' });
+        showToast(`${name} removed.`, 'info');
+        loadAllData();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  });
 }
 
 // --- CLOUD STORAGE & AI USAGE MONITOR (CLOUDFLARE D1 + R2 + GEMINI) ---
@@ -1145,8 +1367,8 @@ function progressBar(label, valueText, pct, sub = '') {
 
 function renderMonitorView() {
   const c = document.getElementById('monitorContainer');
-  if (!isExec()) {
-    c.innerHTML = '<div class="bg-white rounded-2xl border p-8 text-center text-xs text-slate-500">Restricted to CEO and Admin accounts.</div>';
+  if (!can('manageCloudAi')) {
+    c.innerHTML = '<div class="bg-white rounded-2xl border p-8 text-center text-xs text-slate-500">Cloud &amp; AI Monitor access is restricted by Developer settings.</div>';
     return;
   }
   const m = state.monitor;
