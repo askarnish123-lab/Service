@@ -62,6 +62,22 @@ export default {
         const trackUrl = new URL('/track.html' + url.search, url.origin);
         return env.ASSETS.fetch(new Request(trackUrl.toString(), request));
       }
+      if (path.startsWith('/downloads/') && path.endsWith('.apk')) {
+        const res = await env.ASSETS.fetch(request);
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || ct.includes('text/html')) {
+          return new Response(
+            '<h2>JI Service Android APK not uploaded yet</h2><p>Place <code>JI-Service-Android.apk</code> inside <code>public/downloads/</code> in your repository and deploy via Wrangler.</p>',
+            { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+          );
+        }
+        const filename = path.split('/').pop() || 'JI-Service-Android.apk';
+        const headers = new Headers(res.headers);
+        headers.set('Content-Type', 'application/vnd.android.package-archive');
+        headers.set('Content-Disposition', `attachment; filename="${filename}"`);
+        headers.set('Cache-Control', 'public, max-age=300');
+        return new Response(res.body, { status: 200, headers });
+      }
       return env.ASSETS.fetch(request);
     }
     return new Response('Not Found', { status: 404 });

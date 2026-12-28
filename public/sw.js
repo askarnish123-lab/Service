@@ -1,6 +1,6 @@
-const CACHE_NAME = 'ji-service-v3';
+const CACHE_NAME = 'ji-service-v4';
 const STATIC_ASSETS = [
-  '/assets/tailwind.min.css?v=2',
+  '/assets/tailwind.min.css?v=3',
   '/assets/vendor/lucide.min.js?v=1',
   '/assets/vendor/chart.umd.min.js?v=1'
 ];

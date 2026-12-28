@@ -118,21 +118,11 @@ function showScreen(id) {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').then(reg => { swRegistration = reg; }).catch(() => {});
 }
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  document.getElementById('btnInstallApp').classList.remove('hidden');
-});
-document.getElementById('btnInstallApp').addEventListener('click', async () => {
-  if (!deferredInstallPrompt) {
-    showToast('On iPhone Safari, tap Share -> Add to Home Screen.', 'info');
-    return;
-  }
-  deferredInstallPrompt.prompt();
-  await deferredInstallPrompt.userChoice;
-  deferredInstallPrompt = null;
-  document.getElementById('btnInstallApp').classList.add('hidden');
-});
+// Hide APK download buttons when already running inside the native JI Service Android APK
+if (window.JIAndroid) {
+  document.getElementById('btnInstallApp')?.classList.add('hidden');
+  document.getElementById('loginAppDownloadBox')?.classList.add('hidden');
+}
 
 async function showNativeAlert(title, body) {
   if (window.JIAndroid && typeof window.JIAndroid.showNotification === 'function') {
